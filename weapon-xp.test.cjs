@@ -1,0 +1,20 @@
+// Run with: node --test weapon-xp.test.cjs (no WebGL or CDN required).
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
+const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+function section(start,end){return script.slice(script.indexOf(start),script.indexOf(end,script.indexOf(start)));}
+test('combat XP credits the finishing weapon once; overflow, max, cleanup and restart',()=>{
+  const P={},G={kills:0},nodes={},rings=[];
+  const ctx=vm.createContext({P,G,state:'play',SK:{sword:{name:'연발사격',mile:{},color:'#ffd23a'},fire:{name:'열화장',mile:{},color:'#ffaa00'}},$:id=>nodes[id]??={style:{setProperty(){}}},setTimeout(){},clearTimeout(){},scene:{remove(){}},burst(){},floatText(){},fxRing(...args){rings.push(args)},ET:{grunt:{eye:1}},dropOrb(){}});
+  vm.runInContext(section('function resetPlayer','let enemies=')+section('function hurt(','function dropOrb(')+section('const xpNeeded=','/* ================= 웨이브'),ctx);
+  ctx.resetPlayer();P.skills.fire=1;P.crit=0;
+  const enemy=()=>({type:'grunt',hp:2,mesh:{scale:{y:1}},mat:{dispose(){}}});
+  const e=enemy();ctx.hurt(e,'sword',1);ctx.hurt(e,'fire',1);ctx.hurt(e,'fire',1);
+  assert.equal(P.weaponXp.fire,1);assert.equal(P.weaponXp.sword,undefined);assert.equal(G.kills,1);
+  ctx.kill(enemy(),true,'sword');assert.equal(P.weaponXp.sword,undefined);
+  ctx.earnWeaponXp('sword',16);assert.equal(P.skills.sword,3);assert.equal(P.weaponXp.sword,1);assert.equal(rings.length,1);assert.match(nodes.skills.innerHTML,/XP 1\/15/);
+  ctx.earnWeaponXp('sword',999);ctx.earnWeaponXp('sword',5);assert.equal(P.skills.sword,8);assert.equal(P.weaponXp.sword,0);assert.match(nodes.skills.innerHTML,/MAX/);
+  ctx.resetPlayer();assert.equal(P.skills.sword,1);assert.equal(Object.keys(P.weaponXp).length,0);
+});

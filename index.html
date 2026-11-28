@@ -53,6 +53,8 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 #joy{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid #ffffff55;background:#ffffff14;display:none;z-index:5;pointer-events:none}
 #joy i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#ffffff66}
 .kbd{display:inline-block;padding:1px 7px;border:1px solid #c9a45a;border-radius:4px;margin:0 2px;color:#ffd98a}
+#upgradeNotice{position:absolute;top:18%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:7px 14px;background:#101422eb;border-left:3px solid var(--accent);color:#fff;text-align:center;font-weight:700;border-radius:4px}
+#upgradeNotice:empty{display:none}.sk progress{display:block;width:100%;height:5px;accent-color:var(--accent)}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -68,6 +70,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   <div id="bossname"></div>
   <div id="bossbar" class="bar"><i id="bossfill"></i></div>
   <div id="skills"></div>
+  <output id="upgradeNotice" role="status" aria-live="polite"></output>
   <div id="banner"></div>
   <div id="hurt"></div>
 </div>
@@ -77,6 +80,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   <h1>탕탕무림<small>天 劍 無 雙</small></h1>
   <p class="sub">몰려오는 마도의 무리를 쓸어버려라.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무공은 자동 발동<br>
+  처치한 무기에 경험치가 쌓이면 전투 중 자동 강화됩니다.<br>
   웨이브를 넘길 때마다 <b>무공 강화</b> 또는 <b>비급·영약</b>을 선택합니다 · <span class="kbd">P</span> 일시정지<br>
   5웨이브마다 보스가 출현합니다</p>
   <button class="btn" id="startBtn">강호로 출정</button>
@@ -322,7 +326,7 @@ let state='menu';
 const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
 const P={};
 function resetPlayer(){
-  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,dr:0,skills:{sword:1},items:{},t:{},walk:0});
+  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,dr:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
 }
 let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
 const keys={};
@@ -457,15 +461,15 @@ function updateFloatTexts(dt){
     f.el.style.opacity=String(Math.min(1,(f.life-f.t)*4));
   }
 }
-function hurt(e,base,kx=0,kz=0,kf=0){
+function hurt(e,source,base,kx=0,kz=0,kf=0){
   if(e.dead)return;
   let d=base*P.dmg;const crit=Math.random()<P.crit;if(crit)d*=2;d=Math.max(1,Math.round(d));
   e.hp-=d;e.flash=0.1;
   if(kf){const l=Math.hypot(kx,kz)||1;const rs=e.boss?0.08:(e.type==='brute'?0.5:1);e.kx+=kx/l*kf*rs;e.kz+=kz/l*kf*rs;}
   floatText(e.x,2.2*e.mesh.scale.y,e.z,d,crit);
-  if(e.hp<=0)kill(e);
+  if(e.hp<=0)kill(e,false,source);
 }
-function kill(e,silent=false){
+function kill(e,silent=false,source){
   if(e.dead)return;e.dead=true;scene.remove(e.mesh);e.mat.dispose();
   const c=ET[e.type].eye;
   burst(e.x,1,e.z,e.boss?120:(e.elite?30:12),c,e.boss?18:9,e.boss?2.2:1.1,0.7);
@@ -473,6 +477,7 @@ function kill(e,silent=false){
   if(e.boss){G.bossAlive--;G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));if(G.boss===e)G.boss=null;}
   if(silent)return;
   G.kills++;
+  if(state==='play')earnWeaponXp(source,e.boss?16:e.elite?5:e.type==='brute'?3:1);
   if(P.killHeal)P.hp=Math.min(P.maxHp,P.hp+P.killHeal);
   if(e.elite||Math.random()<0.02)dropOrb(e.x,e.z);
 }
@@ -504,13 +509,15 @@ const SK={
       P.t.sword=cdOf(0.45,lv);P.slash=0.12;
       P.aimA=Math.atan2(ts[0].z-P.z,ts[0].x-P.x);P.aimT=0.35;
       const mx=P.x+Math.cos(P.aimA)*2.3,mz=P.z+Math.sin(P.aimA)*2.3;
-      for(let i=0;i<cnt;i++){const t=ts[i%ts.length];let a=Math.atan2(t.z-mz,t.x-mx);if(i>=ts.length)a+=rnd(-0.3,0.3);
-        const m=new THREE.Mesh(gBullet,glowMat(0xffe070));m.scale.setScalar(P.area*(1+lv*0.05));m.position.set(mx,1.95,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
-        projs.push({m,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:10+5*(lv-1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
+      const tracer=lv>=8?0xff6040:lv>=4?0x62eaff:lv>=3?0xffa034:0xffe070;
+      pg.userData.flash.material=glowMat(tracer);
+      for(let i=0;i<cnt;i++){const t=ts[i%ts.length];let a=Math.atan2(t.z-mz,t.x-mx);if(i>=ts.length)a+=(i%2?1:-1)*Math.ceil(i/2)*0.10;
+        const m=new THREE.Mesh(gBullet,glowMat(tracer));m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;m.position.set(mx,1.95,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
+        projs.push({m,tracer,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:10+5*(lv-1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
       burst(mx,1.95,mz,6,0xffc040,7,0.9,0.15,0);
     }},
   orbit:{name:'회전검무',hanja:'廻轉劍舞',icon:'🌀',color:'#9fb0ff',desc:'검기가 몸을 감싸고 회전하며 적을 벤다.',
-    mile:{2:'위력 증가',3:'검기 +1',5:'검기 +1, 회전 가속',7:'검기 +1',8:'극의: 검기 범위 확대'},
+    mile:{2:'검기 +1',3:'회전 속도·위력 증가',4:'검기 +1',5:'검기 +1',7:'검기 +1',8:'검기 +1, 회전 범위 확대'},
     update(lv,dt){
       const cnt=2+Math.ceil(lv/1.5);
       while(orbit.length<cnt){const m=new THREE.Mesh(gBlade,glowMat(0xb0c0ff));m.scale.set(1.4,1.6,1.6);scene.add(m);orbit.push(m);}
@@ -521,7 +528,7 @@ const SK={
         const a=base+i/orbit.length*TAU,x=P.x+Math.cos(a)*R,z=P.z+Math.sin(a)*R;
         const m=orbit[i];m.position.set(x,1.4,z);faceDir(m,-Math.sin(a),Math.cos(a));
         if(Math.random()<0.8)spawnP(x,1.4,z,rnd(-1,1),rnd(-0.5,1),rnd(-1,1),0.35,0x9fb4ff,0.9,0);
-        for(const e of enemies){if(e.dead||e.orbCd>0)continue;if((e.x-x)**2+(e.z-z)**2<(e.r+1.3*P.area)**2){e.orbCd=0.3;hurt(e,dmg,e.x-P.x,e.z-P.z,6);burst(e.x,1.4,e.z,4,0xb0c0ff,6,0.8,0.3);}}
+        for(const e of enemies){if(e.dead||e.orbCd>0)continue;if((e.x-x)**2+(e.z-z)**2<(e.r+1.3*P.area)**2){e.orbCd=0.3;hurt(e,'orbit',dmg,e.x-P.x,e.z-P.z,6);burst(e.x,1.4,e.z,4,0xb0c0ff,6,0.8,0.3);}}
       }
     }},
   thunder:{name:'뇌전신공',hanja:'雷電神功',icon:'⚡',color:'#c9a0ff',desc:'하늘에서 벼락이 내려쳐 적을 소멸시킨다.',
@@ -535,8 +542,8 @@ const SK={
         const t=alive[(Math.random()*alive.length)|0];const x=t.x,z=t.z;
         fxBolt(x+rnd(-4,4),45,z+rnd(-4,4),x,0,z,0xb890ff,0.32,16,1.8);fxPillar(x,z,0.6*P.area,0.25,0xd0b0ff);fxRing(x,z,0.5,R,0.4,0xc9a0ff);fxDisc(x,z,R,0.3,0x8a60ff,0.5);
         burst(x,0.5,z,22,0xd8c0ff,12,1.2,0.5,8);G.shake=Math.max(G.shake,0.25);
-        for(const e of enemies){if(e.dead)continue;if((e.x-x)**2+(e.z-z)**2<(R+e.r)**2)hurt(e,dmg,e.x-x,e.z-z,5);}
-        if(lv>=5){let c=0;for(const e of enemies){if(e.dead||e===t||c>=2)continue;if((e.x-x)**2+(e.z-z)**2<10*10){c++;fxBolt(x,1.5,z,e.x,1.5,e.z,0xb890ff,0.25,8,0.7);hurt(e,dmg*0.5);burst(e.x,1.2,e.z,6,0xd8c0ff,6,0.8,0.3);}}}
+        for(const e of enemies){if(e.dead)continue;if((e.x-x)**2+(e.z-z)**2<(R+e.r)**2)hurt(e,'thunder',dmg,e.x-x,e.z-z,5);}
+        if(lv>=5){let c=0;for(const e of enemies){if(e.dead||e===t||c>=2)continue;if((e.x-x)**2+(e.z-z)**2<10*10){c++;fxBolt(x,1.5,z,e.x,1.5,e.z,0xb890ff,0.25,8,0.7);hurt(e,'thunder',dmg*0.5);burst(e.x,1.2,e.z,6,0xd8c0ff,6,0.8,0.3);}}}
       }
       pLight.intensity=45;
     }},
@@ -585,7 +592,7 @@ function fireNova(lv,idx){
   G.shake=Math.max(G.shake,0.4);pLight.intensity=40;
   fx.push({t:0,life:0.7,upd(u,dt){const e=1-(1-u)*(1-u);const r=maxR*e;
     for(let i=0;i<14;i++){const a=rnd(0,TAU);spawnP(x0+Math.cos(a)*r,0.4,z0+Math.sin(a)*r,rnd(-1,1),rnd(3,8),rnd(-1,1),0.6,Math.random()<0.5?0xff7a20:0xffc060,1.6,-2);}
-    for(const en of enemies){if(en.dead||hit.has(en))continue;const d=Math.hypot(en.x-x0,en.z-z0);if(Math.abs(d-r)<2+en.r){hit.add(en);en.burn=3;en.burnDps=dmg*burnD;hurt(en,dmg,en.x-x0,en.z-z0,14);}}}});
+    for(const en of enemies){if(en.dead||hit.has(en))continue;const d=Math.hypot(en.x-x0,en.z-z0);if(Math.abs(d-r)<2+en.r){hit.add(en);en.burn=3;en.burnDps=dmg*burnD;hurt(en,'fire',dmg,en.x-x0,en.z-z0,14);}}}});
 }
 function strikeRain(x,z,delay,dmg,rad,big){
   const warn=new THREE.Mesh(ringGeo,ownGlow(0xffd060,0.6));warn.position.set(x,0.12,z);warn.scale.set(rad,1,rad);scene.add(warn);
@@ -599,7 +606,7 @@ function strikeRain(x,z,delay,dmg,rad,big){
         fxRing(x,z,0.4,rad*1.4,0.4,0xffd870);fxPillar(x,z,rad*0.5,0.3,0xfff0c0);fxDisc(x,z,rad,0.3,0xffc040,0.6);
         burst(x,0.5,z,26,0xffd870,14,1.3,0.6,10);G.shake=Math.max(G.shake,0.22);
         const R=rad*(big?1.3:1);
-        for(const e of enemies){if(e.dead)continue;if((e.x-x)**2+(e.z-z)**2<(R+e.r)**2)hurt(e,dmg,e.x-x,e.z-z,8);}
+        for(const e of enemies){if(e.dead)continue;if((e.x-x)**2+(e.z-z)**2<(R+e.r)**2)hurt(e,'rain',dmg,e.x-x,e.z-z,8);}
         if(big)fxRing(x,z,rad,rad*3,0.5,0xfff0b0,0.2,0.7);}}
   },end(){scene.remove(blade);scene.remove(warn);warn.material.dispose();}});
 }
@@ -646,14 +653,37 @@ function showPick(){
 }
 function choose(i){
   if(state!=='pick')return;const c=curChoices[i];if(!c)return;
-  if(c.kind==='skill')P.skills[c.id]=(P.skills[c.id]||0)+1;
+  if(c.kind==='skill'){
+    P.skills[c.id]=(P.skills[c.id]||0)+1;
+    if(P.skills[c.id]===8)P.weaponXp[c.id]=0;
+    if(c.lv)announceUpgrade(c.id);
+  }
   else{P.items[c.id]=(P.items[c.id]||0)+1;ITEMS[c.id].fn();}
   $('pick').classList.remove('on');refreshSkillPanel();
   G.wave++;state='play';startWave();
 }
 $('rerollBtn').onclick=()=>{if(G.rerolls>0&&state==='pick'){G.rerolls--;showPick();}};
+const xpNeeded=lv=>5*lv;
+let noticeTimer;
+function announceUpgrade(id){
+  const skill=SK[id],lv=P.skills[id],color=parseInt(skill.color.slice(1),16);
+  const notice=$('upgradeNotice');notice.style.setProperty('--accent',skill.color);
+  notice.textContent=`${skill.name} Lv${lv} · ${skill.mile[lv]||'공격 위력 증가'}`;
+  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',2800);
+  fxRing(P.x,P.z,0.6,5,0.55,color);burst(P.x,1.5,P.z,20,color,7,1.2,0.55);
+}
+function earnWeaponXp(id,amount){
+  let lv=P.skills[id];if(!lv||lv>=8)return;
+  let xp=(P.weaponXp[id]||0)+amount;
+  while(lv<8&&xp>=xpNeeded(lv)){xp-=xpNeeded(lv++);}
+  P.weaponXp[id]=lv===8?0:xp;
+  if(lv!==P.skills[id]){P.skills[id]=lv;announceUpgrade(id);}
+  refreshSkillPanel();
+}
 function refreshSkillPanel(){
-  let h='';for(const id in P.skills)h+=`<div class="sk">${SK[id].icon} ${SK[id].name} <b>Lv${P.skills[id]}</b></div>`;
+  let h='';for(const id in P.skills){const lv=P.skills[id],xp=P.weaponXp[id]||0,goal=xpNeeded(lv),s=SK[id];
+    h+=`<div class="sk" style="--accent:${s.color}">${s.icon} ${s.name} <b>Lv${lv}</b> · ${lv===8?'MAX':`XP ${xp}/${goal}<progress aria-label="${s.name} 경험치" value="${xp}" max="${goal}"></progress>`}</div>`;
+  }
   for(const id in P.items)if(id!=='fate')h+=`<div class="sk">${ITEMS[id].icon} <b>${P.items[id]}</b></div>`;
   $('skills').innerHTML=h;
 }
@@ -749,7 +779,7 @@ function updateEnemies(dt){
     }
     // 화상
     if(e.burn>0){e.burn-=dt;e.burnAcc+=dt;if(Math.random()<0.4)spawnP(e.x+rnd(-0.5,0.5),rnd(0.5,2),e.z+rnd(-0.5,0.5),0,3,0,0.5,0xff7a20,1.2,-1);
-      if(e.burnAcc>=0.5){e.burnAcc=0;hurt(e,e.burnDps*0.5/Math.max(0.01,P.dmg));if(e.dead)continue;}}
+      if(e.burnAcc>=0.5){e.burnAcc=0;hurt(e,'fire',e.burnDps*0.5/Math.max(0.01,P.dmg));if(e.dead)continue;}}
     e.x+=(mx*sp+e.kx)*dt;e.z+=(mz*sp+e.kz)*dt;
     const kd=Math.exp(-6*dt);e.kx*=kd;e.kz*=kd;
     const l=Math.hypot(e.x,e.z);if(l>ARENA){e.x*=ARENA/l;e.z*=ARENA/l;}
@@ -773,11 +803,11 @@ function updateProjectiles(dt){
   for(const p of projs){
     p.x+=p.vx*dt;p.z+=p.vz*dt;p.life-=dt;p.m.position.x=p.x;p.m.position.z=p.z;
     const py=p.m.position.y;
-    spawnP(p.x,py,p.z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,0xffa030,1.1,0);
+    spawnP(p.x,py,p.z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,p.tracer,1.1,0);
     spawnP(p.x-p.vx*0.015,py,p.z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
     for(const e of enemies){if(e.dead||p.hit.has(e))continue;
-      if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
-        if(p.boom){fxRing(p.x,p.z,0.5,4,0.3,0xff9a30);burst(p.x,1.2,p.z,14,0xff7a20,10,1.3,0.4);for(const o of enemies)if(!o.dead&&o!==e&&(o.x-p.x)**2+(o.z-p.z)**2<16)hurt(o,p.dmg*0.5);}
+      if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
+        if(p.boom){fxRing(p.x,p.z,0.5,4,0.3,0xff9a30);burst(p.x,1.2,p.z,14,0xff7a20,10,1.3,0.4);for(const o of enemies)if(!o.dead&&o!==e&&(o.x-p.x)**2+(o.z-p.z)**2<16)hurt(o,'sword',p.dmg*0.5);}
         if(p.pierce<=0){p.life=0;break;}p.pierce--;}}
     if(Math.hypot(p.x,p.z)>ARENA+5)p.life=0;
   }
@@ -789,7 +819,7 @@ function updateProjectiles(dt){
     w.m.children.forEach(c=>c.material.opacity=Math.min(0.9,(1-u)*1.4));
     for(let i=0;i<8;i++){const t=rnd(-0.9,0.9);const r=2.1*sc;spawnP(w.x+Math.cos(w.a+t)*r,rnd(0.3,1.4),w.z+Math.sin(w.a+t)*r,w.dx*4+rnd(-2,2),rnd(0,2),w.dz*4+rnd(-2,2),0.45,Math.random()<0.5?0x7ab8ff:0xe0f4ff,1.4,0);}
     for(const e of enemies){if(e.dead||w.hit.has(e))continue;const dx=e.x-w.x,dz=e.z-w.z,d=Math.hypot(dx,dz);
-      if(Math.abs(d-2.1*sc)<1.3*sc+e.r&&(dx*w.dx+dz*w.dz)/(d||1)>0.2){w.hit.add(e);hurt(e,w.dmg,w.dx,w.dz,12);burst(e.x,1.2,e.z,8,0x9ad0ff,9,1,0.4);}}
+      if(Math.abs(d-2.1*sc)<1.3*sc+e.r&&(dx*w.dx+dz*w.dz)/(d||1)>0.2){w.hit.add(e);hurt(e,'palm',w.dmg,w.dx,w.dz,12);burst(e.x,1.2,e.z,8,0x9ad0ff,9,1,0.4);}}
     if(Math.hypot(w.x,w.z)>ARENA+8)w.life=0;
   }
   waves=waves.filter(w=>{if(w.t>=w.life){scene.remove(w.m);return false;}return true;});
@@ -850,7 +880,7 @@ function clearWorld(){
   for(const f of fx){f.end&&f.end();}fx.length=0;
 }
 function newGame(){
-  clearWorld();resetPlayer();
+  clearWorld();resetPlayer();clearTimeout(noticeTimer);$('upgradeNotice').textContent='';
   Object.assign(G,{wave:1,waveT:0,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false});
   refreshSkillPanel();
   ['start','over','pick','pause'].forEach(i=>$(i).classList.remove('on'));
