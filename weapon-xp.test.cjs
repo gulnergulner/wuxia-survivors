@@ -21,9 +21,11 @@ test('combat XP credits the finishing weapon once; overflow, max, cleanup and re
 test('laser intersects live enemies in beam order and rejects off-axis and out-of-range targets',()=>{
   const enemy=(x,z,dead=false)=>({x,z,dead,r:1});
   const near=enemy(6,0),far=enemy(26,0.5),enemies=[far,enemy(-5,0),enemy(4,2),enemy(4,0,true),near,enemy(45,0)];
-  const ctx=vm.createContext({enemies});vm.runInContext(section('function laserHits(','function roundExplosion('),ctx);
-  const hits=ctx.laserHits(1,0,1,0,0.25);
-  assert.equal(hits.length,2);assert.equal(hits[0].e,near);assert.equal(hits[1].e,far);assert.equal(hits[0].d,3.75);
+  const ctx=vm.createContext({enemies,targetable:e=>!e.dead&&e!==far});vm.runInContext(section('function laserHits(','function roundExplosion('),ctx);
+  const hits=ctx.laserHits(1,0,1,0,0.25,38);
+  assert.equal(hits.length,1);assert.equal(hits[0].e,near);assert.equal(hits[0].d,3.75);
+  assert.equal(ctx.laserHits(1,0,1,0,.25,3).length,0);
+  ctx.targetable=e=>!e.dead;assert.equal(ctx.laserHits(1,0,1,0,.25,38)[1].e,far);
 });
 test('armor mitigates both normal and critical hits; item upgrades stack and reset per run',()=>{
   const P={},ctx=vm.createContext({P});vm.runInContext(section('function resetPlayer','let enemies=')+section('function resolveHit(','function hurt(')+section('const ITEMS=','function buildChoices'),ctx);
@@ -32,4 +34,11 @@ test('armor mitigates both normal and critical hits; item upgrades stack and res
   vm.runInContext('ITEMS.vest.fn();ITEMS.precision.fn();ITEMS.armor.fn()',ctx);
   assert.equal(P.armor,17);assert.equal(ctx.resolveHit(100,enemy,P,0).d,119);assert.equal(ctx.resolveHit(100,P,enemy,0).d,180);
   assert.equal(ctx.resolveHit(.1,enemy,P,.8).d,1);ctx.resetPlayer();assert.equal(P.armor,5);assert.equal(P.critDamage,2);
+});
+test('viewport limits acquisition and each shot direction without extending shorter ranges',()=>{
+  const planes=[[1,0,0,5],[-1,0,0,5],[0,0,1,12],[0,0,-1,12]].map(([x,y,z,constant])=>({normal:{x,y,z},constant}));
+  const visible={x:0,z:10},hidden={x:6,z:0};const ctx=vm.createContext({attackView:{planes},enemies:[hidden,visible],P:{x:0,z:0}});
+  vm.runInContext(section('function inView(','const composer=')+section('function nearestList(','const cdOf='),ctx);
+  assert.equal(ctx.nearestList(1,38)[0],visible);assert.equal(ctx.viewReach(2,0,0,1,0,38),3);assert.equal(ctx.viewReach(0,0,0,0,1,8),8);assert.equal(ctx.inView(5,0),true);assert.equal(ctx.inView(5.01,0),false);
+  planes[1].constant=15;assert.equal(ctx.nearestList(1,38)[0],hidden);
 });
