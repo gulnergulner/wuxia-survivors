@@ -416,6 +416,8 @@ const EG={
   assassin:bug(),boss:alien()
 };
 for(const t in EG)EG[t].glowMat=glowMat(ET[t].eye);
+// Keep the opening wave approachable; ramp durability through wave 5, then cap the bonus.
+const durabilityBonus=w=>1.15+0.025*Math.min(w-1,4);
 const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
 const dmgScale=w=>1+0.07*(w-1);
 
@@ -430,8 +432,8 @@ function spawnEnemy(type,x,z,elite=false){
   if(elite){const r=new THREE.Mesh(ringGeo,ownGlow(0xffcc30,0.9));r.scale.set(1.6,1,1.6);r.position.y=0.1;g.add(r);mat.emissive.setHex(0x553300);}
   if(type==='boss'){const r=new THREE.Mesh(ringGeo,ownGlow(0xc040ff,0.9));r.scale.set(1.5,1,1.5);r.position.y=0.1;g.add(r);}
   g.scale.setScalar(sc);g.position.set(x,0,z);scene.add(g);
-  let hp=T.hp*hpScale(w)*(elite?4:1);
-  if(type==='boss')hp=T.hp*(1+0.55*(w-5)+0.03*(w-5)*(w-5)+1)*1.0;
+  const baseHp=type==='boss'?T.hp*(2+0.55*(w-5)+0.03*(w-5)**2):T.hp*hpScale(w)*(elite?4:1);
+  const hp=Math.round(baseHp*durabilityBonus(w));
   const e={type,mesh:g,mat,baseEm,body,legs,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:T.spd*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
     r:T.r*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),t2:rnd(4,7),ph:rnd(0,TAU),elite,boss:type==='boss',ranged:!!T.ranged,dead:false,atk:0};
   enemies.push(e);
