@@ -138,7 +138,8 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x1a2038);
 scene.fog=new THREE.FogExp2(0x1a2038,0.0075);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,400);
-camera.position.set(0,32,20);
+const cameraHeight=32, cameraSetback=16;
+camera.position.set(0,cameraHeight,cameraSetback);
 
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
@@ -875,7 +876,7 @@ function updateVisuals(dt){
   // 카메라
   G.shake=Math.max(0,G.shake-dt*2.5);
   const s=G.shake*0.9;
-  camera.position.set(P.x*0.97+rnd(-s,s),26+rnd(-s,s)*0.5,P.z*0.97+17+rnd(-s,s));
+  camera.position.set(P.x*0.97+rnd(-s,s),cameraHeight+rnd(-s,s)*0.5,P.z*0.97+cameraSetback+rnd(-s,s));
   camera.lookAt(P.x*0.97,0,P.z*0.97);
   if(Math.random()<0.3){const a=rnd(0,TAU),d=rnd(5,30);spawnP(P.x+Math.cos(a)*d,rnd(8,14),P.z+Math.sin(a)*d,rnd(-1,1),-rnd(1,2),rnd(-1,1),6,0xffb0c8,1.0,0);}
 }
