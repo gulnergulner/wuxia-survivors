@@ -138,7 +138,7 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x1a2038);
 scene.fog=new THREE.FogExp2(0x1a2038,0.0075);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,400);
-const cameraHeight=32, cameraSetback=16;
+const cameraHeight=42, cameraSetback=16;
 camera.position.set(0,cameraHeight,cameraSetback);
 
 const composer=new EffectComposer(renderer);
