@@ -101,6 +101,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ================= 기본 유틸 ================= */
 const $=id=>document.getElementById(id);
@@ -126,7 +127,7 @@ camera.position.set(0,32,20);
 
 const composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),1.1,0.65,0.18);
+const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.95,0.6,0.62);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -249,27 +250,81 @@ function fxBolt(x1,y1,z1,x2,y2,z2,color,life=0.28,segs=14,jit=1.4){
 /* ================= 플레이어 ================= */
 const pg=new THREE.Group();
 (function buildPlayer(){
-  const robe=new THREE.MeshLambertMaterial({color:0xe6eeff,emissive:0x1a2a55});
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.85,1.8,10),robe);body.position.y=0.9;
-  const sash=new THREE.Mesh(new THREE.CylinderGeometry(0.58,0.62,0.2,10),new THREE.MeshLambertMaterial({color:0xc0302a,emissive:0x400808}));sash.position.y=1.0;
-  const head=new THREE.Mesh(new THREE.SphereGeometry(0.42,12,10),new THREE.MeshLambertMaterial({color:0xf2cfa8}));head.position.y=2.1;
-  const hat=new THREE.Mesh(new THREE.ConeGeometry(1.15,0.55,16),new THREE.MeshLambertMaterial({color:0xc9a45a,emissive:0x302008}));hat.position.y=2.45;
-  const swordG=new THREE.Group();
-  const blade=new THREE.Mesh(new THREE.BoxGeometry(0.1,2.4,0.22),new THREE.MeshBasicMaterial({color:0x9ff0ff}));
-  const hilt=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.5,0.4),new THREE.MeshLambertMaterial({color:0xaa7a2a}));hilt.position.y=-1.3;
-  swordG.add(blade,hilt);swordG.position.set(-0.55,1.5,0);swordG.rotation.z=0.5;
-  pg.add(body,sash,head,hat,swordG);
+  // 사이버 무사: 전방 = +X
+  const armor=new THREE.MeshStandardMaterial({color:0x232a38,metalness:0.75,roughness:0.32,emissive:0x04070e});
+  const plate=new THREE.MeshStandardMaterial({color:0x7d8ba3,metalness:0.6,roughness:0.3,emissive:0x0a1424});
+  const neon=glowMat(0x37e6ff),hot=glowMat(0xff2a6a),white=glowMat(0xeafcff);
+  const B=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+  const add=(geo,mat,x,y,z,rx=0,ry=0,rz=0,par=pg)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);par.add(m);return m;};
+  // 다리 (엉덩이 피벗)
+  const mkLeg=z=>{const g=new THREE.Group();g.position.set(0,0.95,z);
+    add(B(0.3,0.95,0.28),armor,0,-0.48,0,0,0,0,g);
+    add(B(0.34,0.3,0.32),plate,0.03,-0.42,0,0,0,0,g);
+    add(B(0.04,0.45,0.05),neon,0.17,-0.6,0,0,0,0,g);
+    add(B(0.48,0.14,0.32),armor,0.08,-0.89,0,0,0,0,g);
+    pg.add(g);return g;};
+  const legL=mkLeg(0.21),legR=mkLeg(-0.21);
+  // 허리·갑주 치마
+  add(B(0.5,0.28,0.66),armor,0,1.05,0);
+  add(B(0.06,0.5,0.56),plate,0.3,0.82,0,0,0,-0.22);
+  add(B(0.45,0.5,0.06),plate,0,0.82,0.37,0.22,0,0);
+  add(B(0.45,0.5,0.06),plate,0,0.82,-0.37,-0.22,0,0);
+  add(B(0.02,0.04,0.58),neon,0.36,1.05,0);
+  // 흉갑
+  add(B(0.56,0.66,0.78),plate,0,1.5,0);
+  add(B(0.5,0.4,0.84),armor,-0.05,1.36,0);
+  add(new THREE.OctahedronGeometry(0.14),neon,0.3,1.56,0);
+  add(B(0.02,0.035,0.62),neon,0.285,1.32,0);
+  add(B(0.02,0.3,0.035),neon,0.285,1.62,0.24,-0.5);
+  add(B(0.02,0.3,0.035),neon,0.285,1.62,-0.24,0.5);
+  // 견갑 (떠 있는 장갑판)
+  for(const s of [1,-1]){
+    add(B(0.6,0.12,0.42),plate,0,1.92,0.56*s,0.38*s);
+    add(B(0.6,0.03,0.04),neon,0,1.84,0.76*s,0.38*s);
+    add(B(0.2,0.6,0.2),armor,0,1.45,0.52*s);
+    add(B(0.24,0.16,0.24),plate,0.02,1.12,0.52*s);
+  }
+  // 투구
+  add(B(0.16,0.14,0.2),armor,0,1.92,0);
+  add(new THREE.SphereGeometry(0.31,14,10),armor,0,2.18,0);
+  add(new THREE.CylinderGeometry(0.34,0.5,0.14,14),armor,-0.06,2.05,0);
+  add(B(0.12,0.075,0.46),white,0.25,2.19,0);
+  add(B(0.13,0.13,0.4),plate,0.2,2.02,0);
+  add(B(0.04,0.55,0.05),neon,0.2,2.52,0.13,0.5);
+  add(B(0.04,0.55,0.05),neon,0.2,2.52,-0.13,-0.5);
+  add(new THREE.OctahedronGeometry(0.07),hot,0.3,2.32,0);
+  // 등 추진기 + 광륜
+  for(const s of [1,-1]){add(B(0.18,0.55,0.16),armor,-0.42,1.6,0.2*s);}
+  const flames=[];
+  for(const s of [1,-1]){const f=add(new THREE.ConeGeometry(0.09,0.5,8),neon,-0.42,1.08,0.2*s,Math.PI);flames.push(f);}
+  const halo=new THREE.Group();halo.position.set(-0.6,2.05,0);
+  add(new THREE.TorusGeometry(0.55,0.025,6,48),neon,0,0,0,0,Math.PI/2,0,halo);
+  for(let i=0;i<3;i++){const a=i/3*TAU;add(B(0.05,0.14,0.14),white,0,Math.sin(a)*0.55,Math.cos(a)*0.55,a,0,0,halo);}
+  pg.add(halo);
+  // 머플러
+  const scarf=new THREE.Group();scarf.position.set(-0.15,1.95,0);
+  add(B(1.0,0.05,0.16),hot,-0.5,0,0.06,0,0,0,scarf);
+  add(B(0.8,0.05,0.12),hot,-0.4,-0.08,-0.08,0,0.15,0,scarf);
+  pg.add(scarf);
+  // 광자 카타나
+  const kat=new THREE.Group();kat.position.set(0.12,1.2,-0.62);
+  add(new THREE.CylinderGeometry(0.05,0.05,0.42,8),armor,0,0,0,0,0,0,kat);
+  add(B(0.2,0.05,0.3),neon,0,0.23,0,0,0,0,kat);
+  add(B(0.03,1.75,0.06),glowMat(0x9ff4ff),0,1.12,0,0,0,0,kat);
+  add(B(0.07,1.8,0.14),ownGlow(0x37e6ff,0.22),0,1.12,0,0,0,0,kat);
+  kat.rotation.set(-0.25,0,1.15);pg.add(kat);
+  Object.assign(pg.userData,{legL,legR,halo,scarf,kat,flames});pg.scale.setScalar(1.3);
   const rune=document.createElement('canvas');rune.width=rune.height=256;const g=rune.getContext('2d');
   g.strokeStyle='#7fe8ff';g.lineWidth=4;g.beginPath();g.arc(128,128,120,0,TAU);g.stroke();g.lineWidth=2;g.beginPath();g.arc(128,128,96,0,TAU);g.stroke();
   g.lineWidth=5;for(let i=0;i<8;i++){g.save();g.translate(128,128);g.rotate(i/8*TAU);for(let k=0;k<3;k++){const y=-112+k*5;if(k===1&&i%2){g.beginPath();g.moveTo(-10,y);g.lineTo(-2,y);g.moveTo(2,y);g.lineTo(10,y);g.stroke();}else{g.beginPath();g.moveTo(-10,y);g.lineTo(10,y);g.stroke();}}g.restore();}
   const tex=new THREE.CanvasTexture(rune);
-  const rm=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.MeshBasicMaterial({map:tex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:0.8}));
+  const rm=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.MeshBasicMaterial({map:tex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:0.28}));
   rm.rotation.x=-Math.PI/2;rm.position.y=0.08;rm.name='rune';
   pg.userData.rune=rm;
 })();
 const playerRoot=new THREE.Group();playerRoot.add(pg);scene.add(playerRoot);
 scene.add(pg.userData.rune);
-const pLight=new THREE.PointLight(0x66ccff,40,34,1.6);pLight.position.y=4;playerRoot.add(pLight);
+const pLight=new THREE.PointLight(0x66ccff,14,30,1.6);pLight.position.y=4;playerRoot.add(pLight);
 
 /* ================= 상태 ================= */
 let state='menu';
@@ -284,36 +339,49 @@ let joy={on:false,x:0,z:0};
 
 /* ================= 적 ================= */
 const ET={
-  grunt:{name:'산적',hp:24,spd:4.4,dmg:8,r:0.85,col:0x8a4b3a,sc:1},
-  assassin:{name:'자객',hp:14,spd:8.8,dmg:7,r:0.6,col:0x343456,sc:0.85},
-  archer:{name:'궁수',hp:18,spd:3.4,dmg:7,r:0.75,col:0x4a7a3a,sc:1,ranged:true},
-  brute:{name:'철갑무사',hp:120,spd:2.6,dmg:16,r:1.5,col:0x7a2a2a,sc:1.7},
-  boss:{name:'혈마',hp:1400,spd:3.0,dmg:24,r:3.4,col:0x5a1a7a,sc:3.4}
+  grunt:{name:'산적',hp:24,spd:4.4,dmg:8,r:0.85,col:0x3c2a4c,eye:0xff2a2a,sc:1},
+  assassin:{name:'자객',hp:14,spd:8.8,dmg:7,r:0.6,col:0x1a1a28,eye:0xc040ff,sc:0.85},
+  archer:{name:'궁수',hp:18,spd:3.4,dmg:7,r:0.75,col:0x1f3a2c,eye:0xc8ff2a,sc:1,ranged:true},
+  brute:{name:'철갑무사',hp:120,spd:2.6,dmg:16,r:1.5,col:0x4e1a1a,eye:0xff8a1a,sc:1.7},
+  boss:{name:'혈마',hp:1400,spd:3.0,dmg:24,r:3.4,col:0x241030,eye:0xff2ad0,sc:3.4}
 };
-const eBody=new THREE.CylinderGeometry(0.45,0.7,1.5,8);eBody.translate(0,0.75,0);
-const eHead=new THREE.SphereGeometry(0.4,10,8);eHead.translate(0,1.8,0);
-const eHat=new THREE.ConeGeometry(0.8,0.45,10);eHat.translate(0,2.2,0);
-const eEye=new THREE.BoxGeometry(0.12,0.1,0.42);eEye.translate(0.32,1.85,0);
-const eHorn=new THREE.ConeGeometry(0.18,0.9,5);
-const skinMat=new THREE.MeshLambertMaterial({color:0xd8b090});
-const hatMat=new THREE.MeshLambertMaterial({color:0x2a2020});
-const eyeMat=new THREE.MeshBasicMaterial({color:0xff3030});
+// 심플 악당: 둥근 몸통 + 찡그린 발광 눈 + 뿔/두건. 부위는 타입별로 병합해 드로우콜 절약.
+const eBodyG=new THREE.CapsuleGeometry(0.6,0.55,4,14);eBodyG.translate(0,0.88,0);
+const eEyeG=new THREE.BoxGeometry(0.12,0.13,0.32),eMouthG=new THREE.BoxGeometry(0.06,0.05,0.34);
+const eHornG=new THREE.ConeGeometry(0.13,0.5,6),eSpikeG=new THREE.ConeGeometry(0.15,0.45,5);
+const tg=(geo,x,y,z,rx=0,ry=0,rz=0,s=1)=>{const g=geo.clone();g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(s,s,s)));return g;};
+const EG={};
+for(const type in ET){
+  const T=ET[type];const ex=type==='brute'?0.7:0.52,ey=type==='brute'?1.25:1.32;
+  const glow=[tg(eEyeG,ex,ey,0.21,-0.45,0,0.45),tg(eEyeG,ex,ey,-0.21,0.45,0,0.45)],deco=[];
+  if(type!=='assassin')glow.push(tg(eMouthG,ex+0.03,0.92,0,0,0,0,type==='boss'?1.3:1));
+  if(type==='grunt')deco.push(tg(eHornG,0.05,1.68,0.32,0.5),tg(eHornG,0.05,1.68,-0.32,-0.5));
+  if(type==='assassin'){deco.push(tg(new THREE.ConeGeometry(0.62,1.0,12),-0.12,1.95,0,0,0,0.32),tg(new THREE.BoxGeometry(0.8,0.07,0.28),-0.7,1.2,0.1,0,0,0.35));}
+  if(type==='archer'){deco.push(tg(new THREE.ConeGeometry(0.8,0.32,14),-0.12,1.98,0,0,0,0.25));glow.push(tg(new THREE.SphereGeometry(0.17,10,8),0.45,0.95,-0.7));}
+  if(type==='brute'){deco.push(tg(eHornG,0.05,1.65,0.38,0.6,0,0,1.6),tg(eHornG,0.05,1.65,-0.38,-0.6,0,0,1.6),tg(eSpikeG,0,1.3,0.72,1.1),tg(eSpikeG,0,1.3,-0.72,-1.1));}
+  if(type==='boss'){for(let i=0;i<5;i++){const a=(i/4-0.5)*2.2;deco.push(tg(eHornG,Math.cos(a)*0.3,1.72,Math.sin(a)*0.3,Math.sin(a)*0.6,0,-Math.cos(a)*0.6));}
+    deco.push(tg(eHornG,0,1.55,0.5,1.0,0,0,1.8),tg(eHornG,0,1.55,-0.5,-1.0,0,0,1.8),tg(eSpikeG,-0.05,1.25,0.62,1.2),tg(eSpikeG,-0.05,1.25,-0.62,-1.2));}
+  const dc=new THREE.Color(T.col).multiplyScalar(0.55);
+  EG[type]={glow:mergeGeometries(glow),glowMat:glowMat(T.eye),deco:deco.length?mergeGeometries(deco):null,decoMat:new THREE.MeshLambertMaterial({color:dc,emissive:new THREE.Color(T.eye).multiplyScalar(0.06)})};
+}
 const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
 const dmgScale=w=>1+0.07*(w-1);
 
 function spawnEnemy(type,x,z,elite=false){
   const T=ET[type];const w=G.wave;
-  const mat=new THREE.MeshLambertMaterial({color:T.col,emissive:0x000000});
-  const g=new THREE.Group();
-  g.add(new THREE.Mesh(eBody,mat),new THREE.Mesh(eHead,skinMat),new THREE.Mesh(eHat,type==='boss'?mat:hatMat),new THREE.Mesh(eEye,eyeMat));
+  const baseEm=elite?0x553300:new THREE.Color(T.eye).multiplyScalar(0.1).getHex();
+  const mat=new THREE.MeshLambertMaterial({color:T.col,emissive:baseEm});
+  const g=new THREE.Group();const eg=EG[type];
+  const body=new THREE.Mesh(eBodyG,mat);if(type==='brute')body.scale.set(1.25,0.95,1.25);
+  g.add(body,new THREE.Mesh(eg.glow,eg.glowMat));
+  if(eg.deco)g.add(new THREE.Mesh(eg.deco,eg.decoMat));
   let sc=T.sc*(elite?1.3:1);
-  if(type==='boss'){const h1=new THREE.Mesh(eHorn,glowMat(0xff3aff)),h2=h1.clone();h1.position.set(0,2.7,0.35);h2.position.set(0,2.7,-0.35);h1.rotation.x=-0.4;h2.rotation.x=0.4;g.add(h1,h2);}
   if(elite){const r=new THREE.Mesh(ringGeo,ownGlow(0xffcc30,0.9));r.scale.set(1.6,1,1.6);r.position.y=0.1;g.add(r);mat.emissive.setHex(0x553300);}
   if(type==='boss'){const r=new THREE.Mesh(ringGeo,ownGlow(0xc040ff,0.9));r.scale.set(1.5,1,1.5);r.position.y=0.1;g.add(r);}
   g.scale.setScalar(sc);g.position.set(x,0,z);scene.add(g);
   let hp=T.hp*hpScale(w)*(elite?4:1);
   if(type==='boss')hp=T.hp*(1+0.55*(w-5)+0.03*(w-5)*(w-5)+1)*1.0;
-  const e={type,mesh:g,mat,baseEm:elite?0x553300:0,x,z,hp,maxHp:hp,spd:T.spd*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
+  const e={type,mesh:g,mat,baseEm,x,z,hp,maxHp:hp,spd:T.spd*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
     r:T.r*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),t2:rnd(4,7),ph:rnd(0,TAU),elite,boss:type==='boss',ranged:!!T.ranged,dead:false,atk:0};
   enemies.push(e);
   if(e.boss){G.bossAlive++;G.boss=e;}
@@ -367,7 +435,7 @@ function hurt(e,base,kx=0,kz=0,kf=0){
 }
 function kill(e,silent=false){
   if(e.dead)return;e.dead=true;scene.remove(e.mesh);e.mat.dispose();
-  const c=ET[e.type].col|0x404040;
+  const c=ET[e.type].eye;
   burst(e.x,1,e.z,e.boss?120:(e.elite?30:12),c,e.boss?18:9,e.boss?2.2:1.1,0.7);
   burst(e.x,1,e.z,e.boss?60:6,0xffd070,e.boss?22:10,0.8,0.5);
   if(e.boss){G.bossAlive--;G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));if(G.boss===e)G.boss=null;}
@@ -401,7 +469,7 @@ const SK={
     update(lv,dt){
       if((P.t.sword=(P.t.sword??0)-dt)>0)return;
       const cnt=1+Math.floor((lv-1)/2);const ts=nearestList(cnt,38);if(!ts.length){P.t.sword=0;return;}
-      P.t.sword=cdOf(0.7,lv);
+      P.t.sword=cdOf(0.7,lv);P.slash=0.22;
       for(let i=0;i<cnt;i++){const t=ts[i%ts.length];let a=Math.atan2(t.z-P.z,t.x-P.x);if(i>=ts.length)a+=rnd(-0.3,0.3);
         const m=new THREE.Mesh(gBlade,glowMat(0xa8f4ff));m.scale.setScalar(P.area*(1+lv*0.05));m.position.set(P.x,1.6,P.z);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
         projs.push({m,x:P.x,z:P.z,vx:Math.cos(a)*40,vz:Math.sin(a)*40,dmg:14+7*(lv-1),pierce:lv>=4?(lv>=7?3:1):0,life:1.3,hit:new Set(),r:0.9*P.area,boom:lv>=8});
@@ -436,7 +504,7 @@ const SK={
         for(const e of enemies){if(e.dead)continue;if((e.x-x)**2+(e.z-z)**2<(R+e.r)**2)hurt(e,dmg,e.x-x,e.z-z,5);}
         if(lv>=5){let c=0;for(const e of enemies){if(e.dead||e===t||c>=2)continue;if((e.x-x)**2+(e.z-z)**2<10*10){c++;fxBolt(x,1.5,z,e.x,1.5,e.z,0xb890ff,0.25,8,0.7);hurt(e,dmg*0.5);burst(e.x,1.2,e.z,6,0xd8c0ff,6,0.8,0.3);}}}
       }
-      pLight.intensity=90;
+      pLight.intensity=45;
     }},
   palm:{name:'장풍',hanja:'掌風',icon:'🌊',color:'#7fb8ff',desc:'거대한 초승달 모양의 장풍으로 일직선의 적을 쓸어버린다.',
     mile:{2:'위력 증가',3:'삼방향 발사',5:'장풍 크기 증가',6:'오방향 발사',8:'극의: 장풍 전방위 확산'},
@@ -480,7 +548,7 @@ function fireNova(lv,idx){
   const maxR=(7.5+0.9*lv)*P.area*(lv>=3?1.15:1),dmg=(22+11*(lv-1))*(idx?0.6:1);
   const x0=P.x,z0=P.z;const hit=new Set();const burnD=lv>=6?0.5:0.3;
   fxRing(x0,z0,1,maxR,0.7,0xff7a20,0.3,1);fxRing(x0,z0,1,maxR*0.95,0.6,0xffe0a0,0.35,0.8);fxDisc(x0,z0,maxR*0.8,0.5,0xff4a10,0.4);
-  G.shake=Math.max(G.shake,0.4);pLight.intensity=80;
+  G.shake=Math.max(G.shake,0.4);pLight.intensity=40;
   fx.push({t:0,life:0.7,upd(u,dt){const e=1-(1-u)*(1-u);const r=maxR*e;
     for(let i=0;i<14;i++){const a=rnd(0,TAU);spawnP(x0+Math.cos(a)*r,0.4,z0+Math.sin(a)*r,rnd(-1,1),rnd(3,8),rnd(-1,1),0.6,Math.random()<0.5?0xff7a20:0xffc060,1.6,-2);}
     for(const en of enemies){if(en.dead||hit.has(en))continue;const d=Math.hypot(en.x-x0,en.z-z0);if(Math.abs(d-r)<2+en.r){hit.add(en);en.burn=3;en.burnDps=dmg*burnD;hurt(en,dmg,en.x-x0,en.z-z0,14);}}}});
@@ -595,6 +663,17 @@ function inputVec(){
   if(joy.on){x+=joy.x;z+=joy.z;}
   const l=Math.hypot(x,z);if(l>1){x/=l;z/=l;}return [x,z];
 }
+function animatePlayer(dt,moving){
+  const U=pg.userData;const sw=moving?Math.sin(P.walk)*0.75:0;
+  U.legL.rotation.z+=(sw-U.legL.rotation.z)*Math.min(1,dt*20);U.legR.rotation.z+=(-sw-U.legR.rotation.z)*Math.min(1,dt*20);
+  pg.rotation.z+=((moving?-0.14:0)-pg.rotation.z)*Math.min(1,dt*8);
+  U.halo.rotation.x=G.time*2.2;
+  U.scarf.rotation.z=(moving?0.05:0.7)+Math.sin(G.time*11)*0.12;U.scarf.rotation.y=Math.sin(G.time*7)*0.15;
+  const fl=(moving?1.3:0.7)+Math.random()*0.3;for(const f of U.flames)f.scale.set(1,fl,1);
+  P.slash=Math.max(0,(P.slash||0)-dt);
+  const s=P.slash>0?Math.sin((1-P.slash/0.22)*Math.PI):0;
+  U.kat.rotation.z=1.15-s*2.6;U.kat.rotation.x=-0.25-s*0.6;
+}
 function updatePlayer(dt){
   const [ix,iz]=inputVec();const sp=9*P.spd;
   P.x+=ix*sp*dt;P.z+=iz*sp*dt;
@@ -606,12 +685,13 @@ function updatePlayer(dt){
   P.inv=Math.max(0,P.inv-dt);
   P.hp=Math.min(P.maxHp,P.hp+P.reg*dt);
   playerRoot.position.set(P.x,0,P.z);
-  pg.position.set(P.x,Math.abs(Math.sin(P.walk))*0.25,P.z);
+  pg.position.set(0,moving?Math.abs(Math.sin(P.walk))*0.18:Math.sin(G.time*2.5)*0.04,0);
   pg.rotation.y=-P.face;
+  animatePlayer(dt,moving);
   pg.visible=!(P.inv>0&&Math.floor(G.time*20)%2===0&&P.inv<0.5);
   const rune=pg.userData.rune;rune.position.set(P.x,0.08,P.z);rune.rotation.z=G.time*0.8;
   const rs=1.4*P.area*(1+0.05*Math.sin(G.time*3));rune.scale.set(rs,rs,1);
-  pLight.intensity+=(40-pLight.intensity)*Math.min(1,dt*6);
+  pLight.intensity+=(14-pLight.intensity)*Math.min(1,dt*6);
 }
 function updateEnemies(dt){
   const n=enemies.length;
@@ -714,7 +794,7 @@ function updateVisuals(dt){
   // 카메라
   G.shake=Math.max(0,G.shake-dt*2.5);
   const s=G.shake*0.9;
-  camera.position.set(P.x*0.97+rnd(-s,s),32+rnd(-s,s)*0.5,P.z*0.97+20+rnd(-s,s));
+  camera.position.set(P.x*0.97+rnd(-s,s),26+rnd(-s,s)*0.5,P.z*0.97+17+rnd(-s,s));
   camera.lookAt(P.x*0.97,0,P.z*0.97);
   if(Math.random()<0.3){const a=rnd(0,TAU),d=rnd(5,30);spawnP(P.x+Math.cos(a)*d,rnd(8,14),P.z+Math.sin(a)*d,rnd(-1,1),-rnd(1,2),rnd(-1,1),6,0xffb0c8,1.0,0);}
 }
@@ -780,7 +860,8 @@ function loop(now){
   }else if(state==='clearing'||state==='pick'){
     updatePlayer(dt);updateProjectiles(dt);updateHud();
   }else if(state==='menu'){
-    P.x=Math.sin(G.time*0.3)*6;P.z=Math.cos(G.time*0.3)*6;pg.position.set(P.x,0,P.z);playerRoot.position.set(P.x,0,P.z);pg.rotation.y=-G.time*0.3;
+    P.x=Math.sin(G.time*0.3)*6;P.z=Math.cos(G.time*0.3)*6;P.walk+=dt*14;pg.position.set(0,Math.abs(Math.sin(P.walk))*0.18,0);playerRoot.position.set(P.x,0,P.z);
+    P.face=Math.atan2(-Math.sin(G.time*0.3),Math.cos(G.time*0.3));pg.rotation.y=-P.face;animatePlayer(dt,true);if(Math.random()<0.02)P.slash=0.22;
     pg.userData.rune.position.set(P.x,0.08,P.z);pg.userData.rune.rotation.z=G.time;pg.userData.rune.scale.set(1.4,1.4,1);
     if(Math.random()<0.1)fxRing(P.x,P.z,1,8,1.2,0x7fe8ff);
   }
