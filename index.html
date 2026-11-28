@@ -64,6 +64,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 #joy{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid #ffffff55;background:#ffffff14;display:none;z-index:5;pointer-events:none}
 #joy i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#ffffff66}
 .kbd{display:inline-block;padding:1px 7px;border:1px solid #c9a45a;border-radius:4px;margin:0 2px;color:#ffd98a}
+#fireMode{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));min-height:48px;padding:6px 12px;border:2px solid #ffca62;border-radius:10px;background:#20172a;color:#fff;pointer-events:auto;touch-action:manipulation;cursor:pointer;font:700 15px inherit}#fireMode small{display:block;color:#ded9cb}#fireMode[aria-pressed=true]{border-color:#71efff;background:#0b323e}
 #upgradeNotice{position:absolute;top:18%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:7px 14px;background:#101422eb;border-left:3px solid var(--accent);color:#fff;text-align:center;font-weight:700;border-radius:4px}
 #upgradeNotice:empty{display:none}.sk progress{display:block;width:100%;height:5px;accent-color:var(--accent)}
 </style>
@@ -80,6 +81,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   </div>
   <div id="bossname"></div>
   <div id="bossbar" class="bar"><i id="bossfill"></i></div>
+  <button type="button" id="fireMode" aria-label="집중 레이저 모드" aria-pressed="false" hidden><strong>일반 탄막</strong><small>터치로 전환</small></button>
   <div id="skills"></div>
   <output id="upgradeNotice" role="status" aria-live="polite"></output>
   <div id="banner"></div>
@@ -91,6 +93,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   <h1>탕탕무림<small>天 劍 無 雙</small></h1>
   <p class="sub">몰려오는 마도의 무리를 쓸어버려라.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무공은 자동 발동<br>
+  오른쪽 아래 버튼을 누르면 일반 탄막과 집중 레이저가 전환됩니다.<br>
   처치한 무기에 경험치가 쌓이면 전투 중 자동 강화됩니다.<br>
   웨이브를 넘길 때마다 <b>무공 강화</b> 또는 <b>비급·영약</b>을 선택합니다 · <span class="kbd">P</span> 일시정지<br>
   5웨이브마다 보스가 출현합니다</p>
@@ -338,7 +341,7 @@ let state='menu';
 const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
 const P={};
 function resetPlayer(){
-  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,dr:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
+  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,dr:0,laser:false,aimT:0,slash:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
 }
 let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
 const keys={};
@@ -512,20 +515,56 @@ function nearestList(k,maxD=40){
   arr.sort((a,b)=>a[0]-b[0]);return arr.slice(0,k).map(a=>a[1]);
 }
 const cdOf=(base,lv,k=0.93)=>base*P.cd*Math.pow(k,lv-1);
+// Reuse the beam meshes; visual tracking runs every frame, damage only on firing ticks.
+const beam=new THREE.Group(),beamShape=new THREE.CylinderGeometry(1,1,1,8);
+beamShape.rotateZ(Math.PI/2);beamShape.translate(0.5,0,0);
+const sheath=new THREE.Mesh(beamShape,ownGlow(0x33cfff,0.48)),core=new THREE.Mesh(beamShape,glowMat(0xdbffff));
+beam.add(sheath,core);beam.visible=false;scene.add(beam);
+function showFireMode(){
+  const btn=$('fireMode');btn.hidden=state!=='play';btn.setAttribute('aria-pressed',String(P.laser));
+  btn.firstElementChild.textContent=P.laser?'집중 레이저':'일반 탄막';
+}
+function toggleFireMode(){if(state!=='play')return;P.laser=!P.laser;beam.visible=false;showFireMode();}
+// Secondary touches do not always synthesize clicks while the joystick is held.
+const modeButton=$('fireMode');
+modeButton.onpointerdown=e=>{if(e.pointerType==='touch'){e.preventDefault();toggleFireMode();}};
+modeButton.onclick=e=>{if(e.pointerType!=='touch'&&!e.sourceCapabilities?.firesTouchEvents)toggleFireMode();};
+function laserHits(x,z,dx,dz,width){
+  const hits=[];for(const e of enemies){if(e.dead)continue;
+    const ex=e.x-x,ez=e.z-z,along=ex*dx+ez*dz,side=ex*dz-ez*dx,r=e.r+width;
+    if(Math.abs(side)>r)continue;const edge=Math.sqrt(r*r-side*side);
+    if(along+edge>=0&&along-edge<=38)hits.push({e,d:Math.max(0,along-edge)});
+  }return hits.sort((a,b)=>a.d-b.d);
+}
+function roundExplosion(x,z,primary,damage){
+  fxRing(x,z,0.5,4,0.3,0xff9a30);burst(x,1.2,z,14,0xff7a20,10,1.3,0.4);
+  for(const e of enemies)if(!e.dead&&e!==primary&&(e.x-x)**2+(e.z-z)**2<16)hurt(e,'sword',damage*0.5);
+}
 const SK={
-  sword:{name:'연발사격',hanja:'連發射擊',icon:'🔫',color:'#ffd23a',desc:'가까운 적에게 총탄을 연사한다.',
-    mile:{2:'위력 증가',3:'탄환 +1',4:'관통탄: 적을 관통한다',5:'탄환 +1',7:'탄환 +1, 관통 증가',8:'극의: 폭발탄'},
+  sword:{name:'연발사격',hanja:'連發射擊',icon:'🔫',color:'#ffd23a',desc:'넓은 탄막과 집중 레이저를 전환한다.',
+    mile:{2:'위력 증가',3:'탄막 2줄 추가 · 레이저 강화',4:'관통 사격',5:'탄막 2줄 추가 · 레이저 강화',7:'탄막 2줄 추가 · 관통 증가',8:'폭발 사격'},
     update(lv,dt){
-      if((P.t.sword=(P.t.sword??0)-dt)>0)return;
-      const cnt=1+Math.floor((lv-1)/2);const ts=nearestList(cnt,38);if(!ts.length){P.t.sword=0;return;}
-      P.t.sword=cdOf(0.45,lv);P.slash=0.12;
-      P.aimA=Math.atan2(ts[0].z-P.z,ts[0].x-P.x);P.aimT=0.35;
-      const mx=P.x+Math.cos(P.aimA)*2.3,mz=P.z+Math.sin(P.aimA)*2.3;
+      const cnt=1+Math.floor((lv-1)/2),period=cdOf(0.14,lv);
+      P.t.sword=(P.t.sword??0)-dt;const tick=P.t.sword<=0;
+      if(!P.laser&&!tick)return;
+      const target=nearestList(1,38)[0],aim=target?Math.atan2(target.z-P.z,target.x-P.x):P.face;
+      const dx=Math.cos(aim),dz=Math.sin(aim),offset=target?Math.min(2.3,Math.hypot(target.x-P.x,target.z-P.z)):2.3;
+      const mx=P.x+dx*offset,mz=P.z+dz*offset,power=(10+5*(lv-1))*0.14/0.45;
+      if(target){P.aimA=P.face=aim;P.aimT=0.16;pg.rotation.y=-aim;}
+      if(tick){P.t.sword+=period;P.slash=0.12;}
+      if(P.laser){
+        beam.visible=true;const width=(0.22+0.055*cnt)*P.area,hits=laserHits(mx,mz,dx,dz,width),limit=lv>=7?4:lv>=4?2:1;
+        const length=hits.length>=limit?hits[limit-1].d:38,pulse=1+0.12*Math.sin(G.time*42);
+        beam.position.set(mx,1.95,mz);faceDir(beam,dx,dz);sheath.scale.set(length,width*pulse,width*pulse);core.scale.set(length,width*0.42,width*0.42);
+        pg.userData.flash.material=glowMat(0x69eeff);
+        if(tick)for(const {e,d} of hits.slice(0,limit)){if(e.dead)continue;const damage=power*cnt*1.15;hurt(e,'sword',damage);burst(mx+dx*d,1.95,mz+dz*d,4,0x69eeff,5,0.8,0.18,0);if(lv>=8)roundExplosion(e.x,e.z,e,damage);}
+        return;
+      }
       const tracer=lv>=8?0xff6040:lv>=4?0x62eaff:lv>=3?0xffa034:0xffe070;
       pg.userData.flash.material=glowMat(tracer);
-      for(let i=0;i<cnt;i++){const t=ts[i%ts.length];let a=Math.atan2(t.z-mz,t.x-mx);if(i>=ts.length)a+=(i%2?1:-1)*Math.ceil(i/2)*0.10;
+      for(let i=-cnt;i<=cnt;i++){const a=aim+i*0.075;
         const m=new THREE.Mesh(gBullet,glowMat(tracer));m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;m.position.set(mx,1.95,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
-        projs.push({m,tracer,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:10+5*(lv-1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
+        projs.push({m,tracer,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
       burst(mx,1.95,mz,6,0xffc040,7,0.9,0.15,0);
     }},
   orbit:{name:'회전검무',hanja:'廻轉劍舞',icon:'🌀',color:'#9fb0ff',desc:'검기가 몸을 감싸고 회전하며 적을 벤다.',
@@ -703,6 +742,7 @@ function refreshSkillPanel(){
 /* ================= 웨이브 ================= */
 const WAVE_NAMES=['산적 소굴','흑풍채 습격','마교의 그림자','혈교 척후대','철갑군단','독안마군','천마신교 행렬','사혈맹','구천마왕','절대마도'];
 function startWave(){
+  beam.visible=false;showFireMode();
   G.waveT=0;G.waveDur=Math.min(45,28+(G.wave-1)*1.5);G.spawnT=1.2;G.burstT=9;G.cleared=false;
   const isBoss=G.wave%5===0;
   if(isBoss){const n=1+Math.floor((G.wave-5)/10);for(let i=0;i<n;i++){const a=rnd(0,TAU);spawnEnemy('boss',clamp(P.x+Math.cos(a)*22,-ARENA+4,ARENA-4),clamp(P.z+Math.sin(a)*22,-ARENA+4,ARENA-4));}}
@@ -713,7 +753,7 @@ function startWave(){
 }
 function banner(t,s){const b=$('banner');b.innerHTML=t+(s?`<small>${s}</small>`:'');b.classList.remove('show');void b.offsetWidth;b.classList.add('show');}
 function clearWave(){
-  G.cleared=true;state='clearing';
+  G.cleared=true;state='clearing';beam.visible=false;showFireMode();
   banner('突 破','웨이브 클리어');
   fxRing(P.x,P.z,1,70,1.2,0xffe090,0.2);fxRing(P.x,P.z,1,50,1.0,0xffffff,0.25);fxPillar(P.x,P.z,2.5,0.8,0xfff0c0);G.shake=1;
   for(const e of enemies)if(!e.dead){kill(e,true);}
@@ -819,7 +859,7 @@ function updateProjectiles(dt){
     spawnP(p.x-p.vx*0.015,py,p.z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
     for(const e of enemies){if(e.dead||p.hit.has(e))continue;
       if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
-        if(p.boom){fxRing(p.x,p.z,0.5,4,0.3,0xff9a30);burst(p.x,1.2,p.z,14,0xff7a20,10,1.3,0.4);for(const o of enemies)if(!o.dead&&o!==e&&(o.x-p.x)**2+(o.z-p.z)**2<16)hurt(o,'sword',p.dmg*0.5);}
+        if(p.boom)roundExplosion(p.x,p.z,e,p.dmg);
         if(p.pierce<=0){p.life=0;break;}p.pierce--;}}
     if(Math.hypot(p.x,p.z)>ARENA+5)p.life=0;
   }
@@ -856,7 +896,7 @@ function updateSpawns(dt){
   G.waveT+=dt;
   if(G.waveT<G.waveDur||G.bossAlive>0&&false){
     G.spawnT-=dt;
-    if(G.spawnT<=0){G.spawnT=Math.max(0.1,0.8*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
+    if(G.spawnT<=0){G.spawnT=Math.max(0.1,0.76*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
     G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','包 圍 !');}
   }
   if(G.waveT>=G.waveDur&&G.bossAlive<=0&&!G.cleared)clearWave();
@@ -899,7 +939,7 @@ function newGame(){
   state='play';startWave();
 }
 function gameOver(){
-  state='over';
+  state='over';beam.visible=false;showFireMode();
   burst(P.x,1.5,P.z,150,0x8ad8ff,16,1.8,1.0);fxRing(P.x,P.z,1,25,1,0xff4040);G.shake=1.5;pg.visible=false;
   const best=Math.max(+localStorage.getItem('wuxiaBest')||0,G.wave);localStorage.setItem('wuxiaBest',best);
   $('overTxt').innerHTML=`第${G.wave}波에서 쓰러졌다<br>토벌 ${G.kills} · 최고 기록 第${best}波`;
@@ -918,7 +958,7 @@ addEventListener('keyup',e=>keys[e.code]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
 // 터치 조이스틱
 {const el=$('joy'),knob=el.firstElementChild;let id=null,ox=0,oy=0;
- addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'||id!==null||state==='menu')return;if(e.target.closest('.ov'))return;id=e.pointerId;ox=e.clientX;oy=e.clientY;el.style.display='block';el.style.left=(ox-55)+'px';el.style.top=(oy-55)+'px';joy.on=true;joy.x=joy.z=0;});
+ addEventListener('pointerdown',e=>{if(e.pointerType!=='touch'||id!==null||state==='menu')return;if(e.target.closest('.ov,#fireMode'))return;id=e.pointerId;ox=e.clientX;oy=e.clientY;el.style.display='block';el.style.left=(ox-55)+'px';el.style.top=(oy-55)+'px';joy.on=true;joy.x=joy.z=0;});
  addEventListener('pointermove',e=>{if(e.pointerId!==id)return;let dx=e.clientX-ox,dy=e.clientY-oy;const l=Math.hypot(dx,dy),m=50;if(l>m){dx*=m/l;dy*=m/l;}joy.x=dx/m;joy.z=dy/m;knob.style.transform=`translate(${dx}px,${dy}px)`;});
  const up=e=>{if(e.pointerId!==id)return;id=null;joy.on=false;el.style.display='none';knob.style.transform='';};
  addEventListener('pointerup',up);addEventListener('pointercancel',up);}
@@ -938,7 +978,7 @@ function loop(now){
   G.time+=dt;
   if(state==='play'){
     updatePlayer(dt);updateSpawns(dt);
-    if(state==='play'){updateEnemies(dt);for(const id in P.skills)SK[id].update(P.skills[id],dt);updateProjectiles(dt);updateHud();}
+    if(state==='play'){updateEnemies(dt);if(state==='play')for(const id in P.skills)SK[id].update(P.skills[id],dt);updateProjectiles(dt);updateHud();}
   }else if(state==='clearing'||state==='pick'){
     updatePlayer(dt);updateProjectiles(dt);updateHud();
   }else if(state==='menu'){

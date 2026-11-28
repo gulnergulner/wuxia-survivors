@@ -18,3 +18,10 @@ test('combat XP credits the finishing weapon once; overflow, max, cleanup and re
   ctx.earnWeaponXp('sword',999);ctx.earnWeaponXp('sword',5);assert.equal(P.skills.sword,8);assert.equal(P.weaponXp.sword,0);assert.match(nodes.skills.innerHTML,/MAX/);
   ctx.resetPlayer();assert.equal(P.skills.sword,1);assert.equal(Object.keys(P.weaponXp).length,0);
 });
+test('laser intersects live enemies in beam order and rejects off-axis and out-of-range targets',()=>{
+  const enemy=(x,z,dead=false)=>({x,z,dead,r:1});
+  const near=enemy(6,0),far=enemy(26,0.5),enemies=[far,enemy(-5,0),enemy(4,2),enemy(4,0,true),near,enemy(45,0)];
+  const ctx=vm.createContext({enemies});vm.runInContext(section('function laserHits(','function roundExplosion('),ctx);
+  const hits=ctx.laserHits(1,0,1,0,0.25);
+  assert.equal(hits.length,2);assert.equal(hits[0].e,near);assert.equal(hits[1].e,far);assert.equal(hits[0].d,3.75);
+});
