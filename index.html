@@ -6,8 +6,8 @@
 <title>탕탕무림 - 天劍無雙</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none}
-html,body{margin:0;height:100%;overflow:hidden;background:#05040a;font-family:'Noto Serif KR','Malgun Gothic',serif;color:#f3e9d2;touch-action:none}
-canvas{display:block}
+html,body{margin:0;height:100%;overflow:hidden;background:#05040a;font-family:'Noto Serif KR','Malgun Gothic',serif;color:#f3e9d2}
+canvas{display:block;touch-action:none}
 #hud{position:fixed;inset:0;pointer-events:none}
 #top{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
 .bar{position:relative;height:20px;border:2px solid #c9a45a;background:#150f10aa;border-radius:4px;overflow:hidden}
@@ -50,6 +50,17 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 .card .lv{font-size:13px;color:#8fe8ff}
 .card .ds{font-size:13px;color:#d6cdb8;line-height:1.5}
 .card .key{margin-top:auto;font-size:11px;color:#8a7f6a}
+/* Center short menus, but keep the top reachable when the content overflows. */
+#pick{height:100dvh;justify-content:flex-start;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#pick>*{flex-shrink:0}#pickTitle{margin-top:auto}#rerollBtn{margin-bottom:auto;min-height:44px}
+@media(max-width:700px),(max-height:520px){
+  #pickTitle{font-size:24px;margin-bottom:0}#pick .sub{margin:4px 0}
+  #cards{display:grid;width:min(100%,650px);gap:8px;margin:8px 0}
+  .card{width:auto;min-width:0;min-height:0;display:grid;grid-template-columns:36px 1fr auto;gap:3px 8px;text-align:left;padding:9px 12px}
+  .card .ic{grid-area:1/1/4/2;font-size:27px;text-align:center}
+  .card .tag{grid-area:1/2;justify-self:start}.card .nm{grid-area:2/2;font-size:17px}
+  .card .lv{grid-area:2/3}.card .ds{grid-area:3/2/4/4}.card .hj,.card .key{display:none}.card:hover{transform:none}
+}
 #joy{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid #ffffff55;background:#ffffff14;display:none;z-index:5;pointer-events:none}
 #joy i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#ffffff66}
 .kbd{display:inline-block;padding:1px 7px;border:1px solid #c9a45a;border-radius:4px;margin:0 2px;color:#ffd98a}
