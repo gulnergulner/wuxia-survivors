@@ -419,7 +419,7 @@ for(const t in EG)EG[t].glowMat=glowMat(ET[t].eye);
 // Keep the opening wave approachable; ramp durability through wave 5, then cap the bonus.
 const durabilityBonus=w=>1.15+0.025*Math.min(w-1,4);
 const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
-const dmgScale=w=>1+0.07*(w-1);
+const dmgScale=w=>1.10+0.085*(w-1);
 
 function spawnEnemy(type,x,z,elite=false){
   const T=ET[type];const w=G.wave;
@@ -898,7 +898,7 @@ function updateSpawns(dt){
   G.waveT+=dt;
   if(G.waveT<G.waveDur||G.bossAlive>0&&false){
     G.spawnT-=dt;
-    if(G.spawnT<=0){G.spawnT=Math.max(0.1,0.76*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
+    if(G.spawnT<=0){G.spawnT=Math.max(0.1,0.68*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
     G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','包 圍 !');}
   }
   if(G.waveT>=G.waveDur&&G.bossAlive<=0&&!G.cleared)clearWave();
