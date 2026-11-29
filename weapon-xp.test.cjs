@@ -35,10 +35,20 @@ test('armor mitigates both normal and critical hits; item upgrades stack and res
   assert.equal(P.armor,17);assert.equal(ctx.resolveHit(100,enemy,P,0).d,119);assert.equal(ctx.resolveHit(100,P,enemy,0).d,180);
   assert.equal(ctx.resolveHit(.1,enemy,P,.8).d,1);ctx.resetPlayer();assert.equal(P.armor,5);assert.equal(P.critDamage,2);
 });
-test('viewport limits acquisition and each shot direction without extending shorter ranges',()=>{
-  const planes=[[1,0,0,5],[-1,0,0,5],[0,0,1,12],[0,0,-1,12]].map(([x,y,z,constant])=>({normal:{x,y,z},constant}));
-  const visible={x:0,z:10},hidden={x:6,z:0};const ctx=vm.createContext({attackView:{planes},enemies:[hidden,visible],P:{x:0,z:0}});
-  vm.runInContext(section('function inView(','const composer=')+section('function nearestList(','const cdOf='),ctx);
-  assert.equal(ctx.nearestList(1,38)[0],visible);assert.equal(ctx.viewReach(2,0,0,1,0,38),3);assert.equal(ctx.viewReach(0,0,0,0,1,8),8);assert.equal(ctx.inView(5,0),true);assert.equal(ctx.inView(5.01,0),false);
-  planes[1].constant=15;assert.equal(ctx.nearestList(1,38)[0],hidden);
+test('mobile diameter defines a player-centered circle independent of camera and travel direction',()=>{
+  const P={x:7,z:-4},ctx=vm.createContext({P});vm.runInContext(section('const BASE_REACH=','const composer='),ctx);
+  const r=vm.runInContext('BASE_REACH',ctx);assert.ok(r>13&&r<14);
+  for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.25]){const dx=Math.cos(angle),dz=Math.sin(angle);
+    assert.ok(ctx.inRange(P.x+dx*r,P.z+dz*r));assert.ok(!ctx.inRange(P.x+dx*(r+.01),P.z+dz*(r+.01)));
+    assert.ok(Math.abs(ctx.circleReach(P.x+dx*2,P.z+dz*2,dx*55,dz*55,1)-(r-2)/55)<1e-7);
+  }
+  P.x+=20;assert.equal(ctx.inRange(7,-4),false);assert.equal(ctx.circleReach(P.x,P.z,1,0,4),4);
+  assert.ok(ctx.skillReach('fire',3)>r);assert.equal(ctx.skillReach('sword',8),r);
+});
+test('focus strands converge, and beam width increases on every gun level',()=>{
+  const mesh=()=>({position:{set(x,y,z){Object.assign(this,{x,y,z});}},rotation:{},scale:{set(x,y,z){Object.assign(this,{x,y,z});},setScalar(){}}});
+  const ctx=vm.createContext({G:{time:0},filaments:[mesh(),mesh()],sheath:mesh(),core:mesh(),flare:mesh()});vm.runInContext(section('function laserWidth(','function showFireMode('),ctx);
+  for(let lv=2;lv<=8;lv++)assert.ok(ctx.laserWidth(lv,1)>ctx.laserWidth(lv-1,1));
+  ctx.drawFocus(10,1,0);const open=ctx.filaments[1].position.z;assert.equal(ctx.filaments[0].position.z,-open);
+  ctx.drawFocus(10,1,.32);assert.ok(ctx.filaments[1].position.z<open);assert.equal(ctx.core.scale.x,10);
 });

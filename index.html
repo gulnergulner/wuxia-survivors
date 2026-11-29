@@ -196,21 +196,21 @@ scene.fog=new THREE.FogExp2(0x1a2038,0.0075);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,400);
 const cameraHeight=63, cameraSetback=16;
 camera.position.set(0,cameraHeight,cameraSetback);
-const attackView=new THREE.Frustum(),viewProjection=new THREE.Matrix4();
-function refreshAttackView(){
-  camera.updateMatrixWorld();attackView.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+// Ground-plane half-width at the player in the reference 390×844 portrait view.
+// Gameplay uses this world radius, never the live camera or its shake/aspect.
+const BASE_REACH=Math.hypot(63,16)*Math.tan(24*Math.PI/180)*390/844;
+function inRange(x,z,radius=BASE_REACH){return (x-P.x)**2+(z-P.z)**2<=radius*radius+1e-7;}
+function skillReach(id,lv){
+  // Only upgrades extending a player-centered attack's radial reach change its cap.
+  const bonus=id==='fire'&&lv>=3?1.15:id==='orbit'&&lv>=8?1.3:1;
+  return BASE_REACH*bonus;
 }
-// Enemy centers are tested on the playfield; moving attacks use their rendered height.
-function inView(x,z,y=0){
-  return attackView.planes.every(({normal:n,constant:c})=>n.x*x+n.y*y+n.z*z+c>=-1e-6);
-}
-function targetable(e){return !e.dead&&inView(e.x,e.z);}
-function viewReach(x,z,y,dx,dz,max){
-  for(const {normal:n,constant:c} of attackView.planes){
-    const d=n.x*x+n.y*y+n.z*z+c,slope=n.x*dx+n.z*dz;
-    if(d< -1e-6)return 0;
-    if(slope<0)max=Math.min(max,Math.max(0,d/-slope));
-  }return max;
+function targetable(e,radius=BASE_REACH){return !e.dead&&inRange(e.x,e.z,radius);}
+// Ray parameter to the circle exit (distance for a unit ray, seconds for velocity).
+function circleReach(x,z,dx,dz,max){
+  const ox=x-P.x,oz=z-P.z,a=dx*dx+dz*dz,b=ox*dx+oz*dz,c=ox*ox+oz*oz-BASE_REACH**2;
+  if(c>1e-7)return 0;if(!a)return max;
+  return Math.min(max,Math.max(0,(Math.sqrt(Math.max(0,b*b-a*c))-b)/a));
 }
 
 const composer=new EffectComposer(renderer);
@@ -410,7 +410,7 @@ let state='menu';
 const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
 const P={};
 function resetPlayer(){
-  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,aimT:0,slash:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
+  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
 }
 let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
 const keys={};
@@ -587,8 +587,8 @@ function damagePlayer(a,attacker){
 }
 
 /* ================= 무공 정의 ================= */
-function nearestList(k,maxD=40){
-  const arr=[];for(const e of enemies){if(!targetable(e))continue;const d=(e.x-P.x)**2+(e.z-P.z)**2;if(d<maxD*maxD)arr.push([d,e]);}
+function nearestList(k,maxD=40,radius=BASE_REACH){
+  const arr=[];for(const e of enemies){if(!targetable(e,radius))continue;const d=(e.x-P.x)**2+(e.z-P.z)**2;if(d<maxD*maxD)arr.push([d,e]);}
   arr.sort((a,b)=>a[0]-b[0]);return arr.slice(0,k).map(a=>a[1]);
 }
 const cdOf=(base,lv,k=0.93)=>base*P.cd*Math.pow(k,lv-1);
@@ -596,12 +596,28 @@ const cdOf=(base,lv,k=0.93)=>base*P.cd*Math.pow(k,lv-1);
 const beam=new THREE.Group(),beamShape=new THREE.CylinderGeometry(1,1,1,8);
 beamShape.rotateZ(Math.PI/2);beamShape.translate(0.5,0,0);
 const sheath=new THREE.Mesh(beamShape,ownGlow(0x33cfff,0.48)),core=new THREE.Mesh(beamShape,glowMat(0xdbffff));
-beam.add(sheath,core);beam.visible=false;scene.add(beam);
+const filaments=[-1,1].map(()=>new THREE.Mesh(beamShape,glowMat(0x829aff)));
+const flare=new THREE.Mesh(new THREE.OctahedronGeometry(1),glowMat(0xacffff));
+beam.add(sheath,core,...filaments,flare);beam.visible=false;scene.add(beam);
+function laserWidth(lv,area){return (0.34+0.12*(lv-1))*area;}
+function drawFocus(length,width,age){
+  const open=(1-Math.min(1,age/0.32))**2;
+  const pulse=1+0.08*Math.sin(G.time*34),join=Math.min(length,3+width);
+  // Side emitters form a triangle that collapses into a single bright column.
+  const spread=Math.min(length*0.35,width*(0.46+3.6*open));
+  for(let i=0;i<2;i++){
+    const z=i?spread:-spread,m=filaments[i];m.position.set(0,0,z);
+    m.rotation.y=Math.atan2(z,join);m.scale.set(Math.hypot(join,z),width*.18,width*.18);
+  }
+  const start=join*open;
+  for(const [mesh,r] of [[sheath,width*pulse],[core,width*.5]]){mesh.position.x=start;mesh.scale.set(length-start,r,r);}
+  flare.position.x=length;flare.scale.setScalar(Math.min(length,width*(1.1+.18*Math.sin(G.time*27))));flare.rotation.x=G.time*9;
+}
 function showFireMode(){
   const btn=$('fireMode');btn.hidden=state!=='play';btn.setAttribute('aria-pressed',String(P.laser));
   btn.firstElementChild.textContent=P.laser?'집중 레이저':'일반 탄막';
 }
-function toggleFireMode(){if(state!=='play')return;P.laser=!P.laser;beam.visible=false;showFireMode();}
+function toggleFireMode(){if(state!=='play')return;P.laser=!P.laser;P.focusAge=0;beam.visible=false;showFireMode();}
 // Secondary touches do not always synthesize clicks while the joystick is held.
 const modeButton=$('fireMode');
 modeButton.onpointerdown=e=>{if(e.pointerType==='touch'){e.preventDefault();toggleFireMode();}};
@@ -630,9 +646,9 @@ const SK={
       if(target){P.aimA=P.face=aim;P.aimT=0.16;pg.rotation.y=-aim;}
       if(tick){sfx(P.laser?'laser':'shot');P.t.sword+=period;P.slash=0.12;}
       if(P.laser){
-        beam.visible=true;const width=(0.22+0.055*cnt)*P.area,reach=viewReach(mx,mz,1.95,dx,dz,38),hits=laserHits(mx,mz,dx,dz,width,reach),limit=lv>=7?4:lv>=4?2:1;
-        const length=hits.length>=limit?hits[limit-1].d:reach,pulse=1+0.12*Math.sin(G.time*42);
-        beam.position.set(mx,1.95,mz);faceDir(beam,dx,dz);sheath.scale.set(length,width*pulse,width*pulse);core.scale.set(length,width*0.42,width*0.42);
+        beam.visible=true;const width=laserWidth(lv,P.area),reach=circleReach(mx,mz,dx,dz,38),hits=laserHits(mx,mz,dx,dz,width,reach),limit=lv>=7?4:lv>=4?2:1;
+        const length=hits.length>=limit?hits[limit-1].d:reach;
+        beam.position.set(mx,1.95,mz);faceDir(beam,dx,dz);drawFocus(length,width,P.focusAge);P.focusAge+=dt;
         pg.userData.flash.material=glowMat(0x69eeff);
         if(tick)for(const {e,d} of hits.slice(0,limit)){if(e.dead)continue;const damage=power*cnt*1.15;hurt(e,'sword',damage);burst(mx+dx*d,1.95,mz+dz*d,4,0x69eeff,5,0.8,0.18,0);if(lv>=8)roundExplosion(e.x,e.z,e,damage);}
         return;
@@ -656,7 +672,7 @@ const SK={
         const a=base+i/orbit.length*TAU,x=P.x+Math.cos(a)*R,z=P.z+Math.sin(a)*R;
         const m=orbit[i];m.position.set(x,1.4,z);faceDir(m,-Math.sin(a),Math.cos(a));
         if(Math.random()<0.8)spawnP(x,1.4,z,rnd(-1,1),rnd(-0.5,1),rnd(-1,1),0.35,0x9fb4ff,0.9,0);
-        for(const e of enemies){if(!targetable(e)||e.orbCd>0)continue;if((e.x-x)**2+(e.z-z)**2<(e.r+1.3*P.area)**2){e.orbCd=0.3;hurt(e,'orbit',dmg,e.x-P.x,e.z-P.z,6);burst(e.x,1.4,e.z,4,0xb0c0ff,6,0.8,0.3);}}
+        for(const e of enemies){if(!targetable(e,skillReach('orbit',lv))||e.orbCd>0)continue;if((e.x-x)**2+(e.z-z)**2<(e.r+1.3*P.area)**2){e.orbCd=0.3;hurt(e,'orbit',dmg,e.x-P.x,e.z-P.z,6);burst(e.x,1.4,e.z,4,0xb0c0ff,6,0.8,0.3);}}
       }
     }},
   thunder:{name:'뇌전신공',hanja:'雷電神功',icon:'⚡',color:'#c9a0ff',desc:'하늘에서 벼락이 내려쳐 적을 소멸시킨다.',
@@ -697,7 +713,7 @@ const SK={
     mile:{2:'위력 증가',3:'범위 확대',4:'잔화 파동 추가',6:'화상 피해 증가',8:'극의: 파동 3중첩'},
     update(lv,dt){
       if((P.t.fire=(P.t.fire??0)-dt)>0)return;
-      if(!nearestList(1,16).length){P.t.fire=0;return;}
+      if(!nearestList(1,16,skillReach('fire',lv)).length){P.t.fire=0;return;}
       P.t.fire=cdOf(3.0,lv);
       const waveCount=lv>=8?3:(lv>=4?2:1);
       for(let i=0;i<waveCount;i++)setTimeout(()=>{if(state==='play')fireNova(lv,i);},i*320);
@@ -709,7 +725,7 @@ const SK={
       const alive=enemies.filter(e=>targetable(e)&&(e.x-P.x)**2+(e.z-P.z)**2<28*28);if(!alive.length){P.t.rain=0;return;}
       P.t.rain=cdOf(4.0,lv,0.94);
       const n=3+lv+(lv>=6?1:0)+(lv>=8?2:0),R=(3+(lv>=5?0.8:0))*P.area,dmg=40+16*(lv-1);
-      for(let i=0;i<n;i++){const t=alive[(Math.random()*alive.length)|0];const x=t.x+rnd(-2,2),z=t.z+rnd(-2,2),inside=inView(x,z);strikeRain(inside?x:t.x,inside?z:t.z,0.55+i*0.07,dmg,R,lv>=8);}
+      for(let i=0;i<n;i++){const t=alive[(Math.random()*alive.length)|0];const x=t.x+rnd(-2,2),z=t.z+rnd(-2,2),inside=inRange(x,z);strikeRain(inside?x:t.x,inside?z:t.z,0.55+i*0.07,dmg,R,lv>=8);}
     }}
 };
 const palmGeo=(()=>{const g=new THREE.RingGeometry(1.7,2.5,28,1,-0.95,1.9);g.rotateX(-Math.PI/2);return g;})();
@@ -720,7 +736,7 @@ function fireNova(lv,idx){
   G.shake=Math.max(G.shake,0.4);pLight.intensity=40;
   fx.push({t:0,life:0.7,upd(u,dt){const e=1-(1-u)*(1-u);const r=maxR*e;
     for(let i=0;i<14;i++){const a=rnd(0,TAU);spawnP(x0+Math.cos(a)*r,0.4,z0+Math.sin(a)*r,rnd(-1,1),rnd(3,8),rnd(-1,1),0.6,Math.random()<0.5?0xff7a20:0xffc060,1.6,-2);}
-    for(const en of enemies){if(!targetable(en)||hit.has(en))continue;const d=Math.hypot(en.x-x0,en.z-z0);if(Math.abs(d-r)<2+en.r){hit.add(en);en.burn=3;en.burnDps=dmg*burnD;hurt(en,'fire',dmg,en.x-x0,en.z-z0,14);}}}});
+    for(const en of enemies){if(!targetable(en,skillReach('fire',lv))||hit.has(en))continue;const d=Math.hypot(en.x-x0,en.z-z0);if(Math.abs(d-r)<2+en.r){hit.add(en);en.burn=3;en.burnDps=dmg*burnD;hurt(en,'fire',dmg,en.x-x0,en.z-z0,14);}}}});
 }
 function strikeRain(x,z,delay,dmg,rad,big){
   const warn=new THREE.Mesh(ringGeo,ownGlow(0xffd060,0.6));warn.position.set(x,0.12,z);warn.scale.set(rad,1,rad);scene.add(warn);
@@ -731,7 +747,7 @@ function strikeRain(x,z,delay,dmg,rad,big){
       const f=clamp((t-(delay-0.22))/0.22,0,1);blade.position.y=3+42*(1-f);
       if(f>0&&Math.random()<0.8)spawnP(x,blade.position.y,z,0,0,0,0.3,0xffe090,1.4,0);
       if(t>=delay){done=true;scene.remove(blade);scene.remove(warn);
-        if(!inView(x,z))return;
+        if(!inRange(x,z))return;
         fxRing(x,z,0.4,rad*1.4,0.4,0xffd870);fxPillar(x,z,rad*0.5,0.3,0xfff0c0);fxDisc(x,z,rad,0.3,0xffc040,0.6);
         burst(x,0.5,z,26,0xffd870,14,1.3,0.6,10);G.shake=Math.max(G.shake,0.22);
         const R=rad*(big?1.3:1);
@@ -919,7 +935,7 @@ function updateEnemies(dt){
     }
     // 화상
     if(e.burn>0){e.burn-=dt;e.burnAcc+=dt;if(Math.random()<0.4)spawnP(e.x+rnd(-0.5,0.5),rnd(0.5,2),e.z+rnd(-0.5,0.5),0,3,0,0.5,0xff7a20,1.2,-1);
-      if(e.burnAcc>=0.5){e.burnAcc=0;if(targetable(e))hurt(e,'fire',e.burnDps*0.5/Math.max(0.01,P.dmg));if(e.dead)continue;}}
+      if(e.burnAcc>=0.5){e.burnAcc=0;if(targetable(e,skillReach('fire',P.skills.fire)))hurt(e,'fire',e.burnDps*0.5/Math.max(0.01,P.dmg));if(e.dead)continue;}}
     e.x+=(mx*sp+e.kx)*dt;e.z+=(mz*sp+e.kz)*dt;
     const kd=Math.exp(-6*dt);e.kx*=kd;e.kz*=kd;
     const l=Math.hypot(e.x,e.z);if(l>ARENA){e.x*=ARENA/l;e.z*=ARENA/l;}
@@ -942,8 +958,8 @@ function updateEnemies(dt){
 function updateProjectiles(dt){
   for(const p of projs){
     const py=p.m.position.y;
-    if(!inView(p.x,p.z,py)){p.life=0;continue;}
-    const step=viewReach(p.x,p.z,py,p.vx,p.vz,dt);
+    if(!inRange(p.x,p.z)){p.life=0;continue;}
+    const step=circleReach(p.x,p.z,p.vx,p.vz,dt);
     p.x+=p.vx*step;p.z+=p.vz*step;p.life=step<dt?0:p.life-dt;p.m.position.x=p.x;p.m.position.z=p.z;
     spawnP(p.x,py,p.z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,p.tracer,1.1,0);
     spawnP(p.x-p.vx*0.015,py,p.z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
@@ -957,7 +973,7 @@ function updateProjectiles(dt){
   // 장풍
   for(const w of waves){
     w.t+=dt;const u=w.t/w.life;const spd=24*(1-u*0.5);w.x+=w.dx*spd*dt;w.z+=w.dz*spd*dt;
-    if(!inView(w.x,w.z,0.8)){w.life=0;continue;}
+    if(!inRange(w.x,w.z)){w.life=0;continue;}
     const sc=w.sc*(0.6+0.7*Math.min(1,u*2));w.m.scale.setScalar(sc);w.m.position.set(w.x,0.8,w.z);
     w.m.children.forEach(c=>c.material.opacity=Math.min(0.9,(1-u)*1.4));
     for(let i=0;i<8;i++){const t=rnd(-0.9,0.9);const r=2.1*sc;spawnP(w.x+Math.cos(w.a+t)*r,rnd(0.3,1.4),w.z+Math.sin(w.a+t)*r,w.dx*4+rnd(-2,2),rnd(0,2),w.dz*4+rnd(-2,2),0.45,Math.random()<0.5?0x7ab8ff:0xe0f4ff,1.4,0);}
@@ -1011,7 +1027,7 @@ function updateCamera(dt){
   G.shake=Math.max(0,G.shake-dt*2.5);
   const s=G.shake*0.9;
   camera.position.set(P.x*0.97+rnd(-s,s),cameraHeight+rnd(-s,s)*0.5,P.z*0.97+cameraSetback+rnd(-s,s));
-  camera.lookAt(P.x*0.97,0,P.z*0.97);refreshAttackView();
+  camera.lookAt(P.x*0.97,0,P.z*0.97);camera.updateMatrixWorld();
 }
 
 /* ================= 게임 흐름 ================= */
