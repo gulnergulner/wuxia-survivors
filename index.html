@@ -67,7 +67,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 .kbd{display:inline-block;padding:1px 7px;border:1px solid #c9a45a;border-radius:4px;margin:0 2px;color:#ffd98a}
 #fireMode{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));min-height:48px;padding:6px 12px;border:2px solid #ffca62;border-radius:10px;background:#20172a;color:#fff;pointer-events:auto;touch-action:manipulation;cursor:pointer;font:700 15px inherit}#fireMode small{display:block;color:#ded9cb}#fireMode[aria-pressed=true]{border-color:#71efff;background:#0b323e}
 #upgradeNotice{position:absolute;top:18%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:7px 14px;background:#101422eb;border-left:3px solid var(--accent);color:#fff;text-align:center;font-weight:700;border-radius:4px}
-#upgradeNotice:empty{display:none}.sk progress{display:block;width:100%;height:5px;accent-color:var(--accent)}
+#upgradeNotice:empty{display:none}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
@@ -96,8 +96,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   <p class="sub">몰려오는 마도의 무리를 쓸어버려라.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무공은 자동 발동<br>
   오른쪽 아래 버튼을 누르면 일반 탄막과 집중 레이저가 전환됩니다.<br>
-  처치한 무기에 경험치가 쌓이면 전투 중 자동 강화됩니다.<br>
-  웨이브를 넘길 때마다 <b>무공 강화</b> 또는 <b>비급·영약</b>을 선택합니다 · <span class="kbd">P</span> 일시정지<br>
+  무기는 전투 중 자동 강화되지 않습니다. 웨이브를 넘길 때마다 <b>무기 강화·신규 무공·아이템</b> 중 하나를 선택하세요. · <span class="kbd">P</span> 일시정지<br>
   5웨이브마다 보스가 출현합니다</p>
   <button class="btn" id="startBtn">강호로 출정</button>
   <p class="sub" id="best"></p>
@@ -410,7 +409,7 @@ let state='menu';
 const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
 const P={};
 function resetPlayer(){
-  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,skills:{sword:1},weaponXp:{},items:{},t:{},walk:0});
+  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,skills:{sword:1},items:{},t:{},walk:0});
 }
 let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
 const keys={};
@@ -569,7 +568,6 @@ function kill(e,silent=false,source){
   if(e.boss){G.bossAlive--;G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));if(G.boss===e)G.boss=null;}
   if(silent)return;
   G.kills++;
-  if(state==='play')earnWeaponXp(source,e.boss?16:e.elite?5:e.type==='brute'?3:1);
   if(P.killHeal)P.hp=Math.min(P.maxHp,P.hp+P.killHeal);
   if(e.elite||Math.random()<0.02)dropOrb(e.x,e.z);
 }
@@ -776,7 +774,10 @@ function buildChoices(){
   const pool=[];const owned=Object.keys(P.skills).length;
   for(const id in SK){const lv=P.skills[id]||0;if(lv>=8)continue;pool.push({kind:'skill',id,lv,w:lv?2.4:(owned<4?2.6:1.4)});}
   for(const id in ITEMS){const lv=P.items[id]||0;if(lv>=ITEMS[id].max)continue;pool.push({kind:'item',id,lv,w:id==='elixir'?(P.hp<P.maxHp*0.6?1.8:0.6):(id==='fate'?0.4:1)});}
+  // Reserve one choice for an owned, upgradeable weapon; the other slots stay weighted.
+  const upgrades=pool.filter(c=>c.kind==='skill'&&c.lv>0);
   const out=[];
+  if(upgrades.length){const card=upgrades[Math.floor(Math.random()*upgrades.length)];out.push(pool.splice(pool.indexOf(card),1)[0]);}
   while(out.length<3&&pool.length){let tot=0;pool.forEach(p=>tot+=p.w);let r=Math.random()*tot,k=0;for(;k<pool.length;k++){r-=pool[k].w;if(r<=0)break;}k=Math.min(k,pool.length-1);out.push(pool.splice(k,1)[0]);}
   return out;
 }
@@ -804,7 +805,6 @@ function choose(i){
   if(state!=='pick')return;const c=curChoices[i];if(!c)return;
   if(c.kind==='skill'){
     P.skills[c.id]=(P.skills[c.id]||0)+1;
-    if(P.skills[c.id]===8)P.weaponXp[c.id]=0;
     if(c.lv)announceUpgrade(c.id);
   }
   else{P.items[c.id]=(P.items[c.id]||0)+1;ITEMS[c.id].fn();}
@@ -813,7 +813,6 @@ function choose(i){
   G.wave++;state='play';startWave();
 }
 $('rerollBtn').onclick=()=>{if(G.rerolls>0&&state==='pick'){G.rerolls--;showPick();}};
-const xpNeeded=lv=>5*lv;
 let noticeTimer;
 function announceUpgrade(id){
   sfx('upgrade');
@@ -823,18 +822,10 @@ function announceUpgrade(id){
   clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.textContent='',2800);
   fxRing(P.x,P.z,0.6,5,0.55,color);burst(P.x,1.5,P.z,20,color,7,1.2,0.55);
 }
-function earnWeaponXp(id,amount){
-  let lv=P.skills[id];if(!lv||lv>=8)return;
-  let xp=(P.weaponXp[id]||0)+amount;
-  while(lv<8&&xp>=xpNeeded(lv)){xp-=xpNeeded(lv++);}
-  P.weaponXp[id]=lv===8?0:xp;
-  if(lv!==P.skills[id]){P.skills[id]=lv;announceUpgrade(id);}
-  refreshSkillPanel();
-}
 function armorPct(armor){return Math.round(100*armor/(100+armor));}
 function refreshSkillPanel(){
-  let h=`<div class="sk">방어 ${P.armor} · 치명 ${Math.round(P.crit*100)}% ×${P.critDamage}</div>`;for(const id in P.skills){const lv=P.skills[id],xp=P.weaponXp[id]||0,goal=xpNeeded(lv),s=SK[id];
-    h+=`<div class="sk" style="--accent:${s.color}">${s.icon} ${s.name} <b>Lv${lv}</b> · ${lv===8?'MAX':`XP ${xp}/${goal}<progress aria-label="${s.name} 경험치" value="${xp}" max="${goal}"></progress>`}</div>`;
+  let h=`<div class="sk">방어 ${P.armor} · 치명 ${Math.round(P.crit*100)}% ×${P.critDamage}</div>`;for(const id in P.skills){const lv=P.skills[id],s=SK[id];
+    h+=`<div class="sk">${s.icon} ${s.name} <b>Lv${lv}${lv===8?' · MAX':''}</b></div>`;
   }
   for(const id in P.items)if(id!=='fate')h+=`<div class="sk">${ITEMS[id].icon} <b>${P.items[id]}</b></div>`;
   $('skills').innerHTML=h;

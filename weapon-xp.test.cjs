@@ -5,18 +5,19 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
 const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 function section(start,end){return script.slice(script.indexOf(start),script.indexOf(end,script.indexOf(start)));}
-test('combat XP credits the finishing weapon once; overflow, max, cleanup and restart',()=>{
-  const P={},G={kills:0},nodes={},rings=[];
-  const ctx=vm.createContext({P,G,state:'play',SK:{sword:{name:'연발사격',mile:{},color:'#ffd23a'},fire:{name:'열화장',mile:{},color:'#ffaa00'}},$:id=>nodes[id]??={style:{setProperty(){}}},setTimeout(){},clearTimeout(){},sfx(){},scene:{remove(){}},burst(){},floatText(){},fxRing(...args){rings.push(args)},ET:{grunt:{eye:1}},dropOrb(){}});
-  vm.runInContext(section('function resetPlayer','let enemies=')+section('function resolveHit(','function dropOrb(')+section('const xpNeeded=','/* ================= 웨이브'),ctx);
-  ctx.resetPlayer();P.skills.fire=1;P.crit=0;
-  const enemy=()=>({type:'grunt',armor:0,hp:2,mesh:{scale:{y:1}},mat:{dispose(){}}});
-  const e=enemy();ctx.hurt(e,'sword',1);ctx.hurt(e,'fire',1);ctx.hurt(e,'fire',1);
-  assert.equal(P.weaponXp.fire,1);assert.equal(P.weaponXp.sword,undefined);assert.equal(G.kills,1);
-  ctx.kill(enemy(),true,'sword');assert.equal(P.weaponXp.sword,undefined);
-  ctx.earnWeaponXp('sword',16);assert.equal(P.skills.sword,3);assert.equal(P.weaponXp.sword,1);assert.equal(rings.length,1);assert.match(nodes.skills.innerHTML,/XP 1\/15/);
-  ctx.earnWeaponXp('sword',999);ctx.earnWeaponXp('sword',5);assert.equal(P.skills.sword,8);assert.equal(P.weaponXp.sword,0);assert.match(nodes.skills.innerHTML,/MAX/);
-  ctx.resetPlayer();assert.equal(P.skills.sword,1);assert.equal(Object.keys(P.weaponXp).length,0);
+test('kills never level weapons; only the selected wave card advances a weapon',()=>{
+  const P={},G={wave:1,kills:0},nodes={},rings=[];
+  const ctx=vm.createContext({P,G,state:'play',SK:{sword:{name:'연발사격',mile:{},color:'#ffd23a'},fire:{name:'열화장',mile:{},color:'#ffaa00'}},$:id=>nodes[id]??={style:{setProperty(){}},classList:{remove(){}}},startWave(){},setTimeout(){},clearTimeout(){},sfx(){},scene:{remove(){}},burst(){},floatText(){},fxRing(...args){rings.push(args)},ET:{grunt:{eye:1}},dropOrb(){}});
+  vm.runInContext(section('function resetPlayer','let enemies=')+section('function resolveHit(','function dropOrb(')+section('const ITEMS=','let curChoices=')+section('function choose(',"$('rerollBtn').onclick")+section('let noticeTimer;','/* ================= 웨이브'),ctx);
+  ctx.resetPlayer();P.crit=0;
+  for(let i=0;i<50;i++){const e={type:'grunt',armor:0,hp:1,mesh:{scale:{y:1}},mat:{dispose(){}}};ctx.hurt(e,'sword',1);ctx.hurt(e,'sword',1);}
+  assert.equal(G.kills,50);assert.equal(P.skills.sword,1);assert.equal(rings.length,0);
+  ctx.curChoices=ctx.buildChoices();const i=ctx.curChoices.findIndex(c=>c.kind==='skill'&&c.id==='sword');assert.notEqual(i,-1);
+  ctx.choose(i);assert.equal(P.skills.sword,1);ctx.state='pick';ctx.choose(i);ctx.choose(i);
+  assert.equal(P.skills.sword,2);assert.equal(G.wave,2);assert.equal(rings.length,1);assert.doesNotMatch(nodes.skills.innerHTML,/XP/);
+  ctx.state='pick';ctx.curChoices=[{kind:'item',id:'vest',lv:0}];ctx.choose(0);assert.equal(P.skills.sword,2);assert.equal(P.items.vest,1);
+  P.skills.sword=8;assert.ok(ctx.buildChoices().every(c=>c.id!=='sword'));
+  ctx.resetPlayer();assert.equal(P.skills.sword,1);
 });
 test('laser intersects live enemies in beam order and rejects off-axis and out-of-range targets',()=>{
   const enemy=(x,z,dead=false)=>({x,z,dead,r:1});
