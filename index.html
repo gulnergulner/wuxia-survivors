@@ -138,13 +138,35 @@ const cue={ // 파형, 시작/끝 주파수, 길이, 음량, 최소 재생 간�
   upgrade:['triangle',390,960,.21,.20,.12],clear:['sine',440,880,.35,.22,.4],over:['triangle',320,55,.5,.23,.6]
 };
 const lastCue={};
-function unlockSound(){
-  if(!soundOn)return;
-  try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
-    if(!audio){audio=new Audio();master=audio.createGain();master.gain.value=.35;master.connect(audio.destination);}
-    if(audio.state!=='running')audio.resume().catch(()=>{});
-  }catch{/* Audio is optional; gameplay remains available. */}
+const outputGain=.65;
+let soundRequested=false;
+function syncSoundButton(){
+  const playing=soundOn&&audio?.state==='running',btn=$('soundToggle');
+  btn.textContent=!soundOn?'효과음 끔':playing?'효과음 켬':'효과음 재생하기';
+  btn.setAttribute('aria-pressed',String(playing));
 }
+async function unlockSound(){
+  if(!soundOn)return false;
+  soundRequested=true;
+  try{
+    const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return false;
+    if(!audio||audio.state==='closed'){
+      // Request media playback routing where supported (notably mobile Safari).
+      try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch{}
+      audio=new Audio();master=audio.createGain();master.gain.value=outputGain;master.connect(audio.destination);
+      for(const id in lastCue)delete lastCue[id];
+      audio.onstatechange=syncSoundButton;
+    }
+    if(audio.state!=='running')await audio.resume();
+    return soundOn&&audio.state==='running';
+  }catch{return false;}finally{syncSoundButton();}
+}
+function recoverSound(e){
+  if(soundRequested&&soundOn&&audio?.state!=='running'&&!e.target.closest?.('#soundToggle'))void unlockSound();
+}
+// Touch activation may only be available on release; keyboard also covers desktop play.
+addEventListener('pointerup',recoverSound);addEventListener('keydown',recoverSound);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&soundRequested&&soundOn&&audio?.state!=='running')void unlockSound();});
 function sfx(id){
   if(!soundOn||!master||audio.state!=='running'||document.hidden)return;
   const [type,from,to,length,volume,gap]=cue[id],now=audio.currentTime;
@@ -154,8 +176,11 @@ function sfx(id){
   env.gain.setValueAtTime(.001,now);env.gain.exponentialRampToValueAtTime(volume,now+.007);env.gain.exponentialRampToValueAtTime(.001,now+length);
   osc.connect(env);env.connect(master);osc.onended=()=>{osc.disconnect();env.disconnect();};osc.start(now);osc.stop(now+length);
 }
-$('soundToggle').onclick=()=>{soundOn=!soundOn;unlockSound();if(master)master.gain.value=soundOn ? .35 : 0;
-  $('soundToggle').textContent=soundOn?'효과음 켬':'효과음 끔';$('soundToggle').setAttribute('aria-pressed',String(soundOn));if(soundOn)sfx('upgrade');};
+$('soundToggle').onclick=async()=>{
+  if(soundOn&&audio?.state==='running'){soundOn=false;master.gain.value=0;syncSoundButton();return;}
+  soundOn=true;if(master)master.gain.value=outputGain;
+  if(await unlockSound())sfx('upgrade');
+};
 /* ================= 렌더러 ================= */
 const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
 const PR=Math.min(window.devicePixelRatio||1,1.5);
@@ -1000,7 +1025,7 @@ function clearWorld(){
   for(const f of fx){f.end&&f.end();}fx.length=0;
 }
 function newGame(){
-  unlockSound();
+  unlockSound().then(ready=>{if(ready&&state==='play')sfx('upgrade');});
   clearWorld();resetPlayer();clearTimeout(noticeTimer);$('upgradeNotice').textContent='';
   Object.assign(G,{wave:1,waveT:0,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false});
   refreshSkillPanel();
