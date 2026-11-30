@@ -48,8 +48,11 @@ test('mobile diameter defines a player-centered circle independent of camera and
 });
 test('focus strands converge, and beam width increases on every gun level',()=>{
   const mesh=()=>({position:{set(x,y,z){Object.assign(this,{x,y,z});}},rotation:{},scale:{set(x,y,z){Object.assign(this,{x,y,z});},setScalar(){}}});
-  const ctx=vm.createContext({G:{time:0},filaments:[mesh(),mesh()],sheath:mesh(),core:mesh(),flare:mesh()});vm.runInContext(section('function laserWidth(','function showFireMode('),ctx);
+  const ctx=vm.createContext({G:{time:0},filaments:[mesh(),mesh()],sheath:mesh(),core:mesh(),flare:mesh(),corona:mesh(),impactCrown:mesh(),waveFronts:[mesh(),mesh(),mesh(),mesh()]});vm.runInContext(section('function laserWidth(','function showFireMode('),ctx);
   for(let lv=2;lv<=8;lv++)assert.ok(ctx.laserWidth(lv,1)>ctx.laserWidth(lv-1,1));
   ctx.drawFocus(10,1,0);const open=ctx.filaments[1].position.z;assert.equal(ctx.filaments[0].position.z,-open);
   ctx.drawFocus(10,1,.32);assert.ok(ctx.filaments[1].position.z<open);assert.equal(ctx.core.scale.x,10);
+  assert.equal(ctx.impactCrown.visible,false);const x=ctx.waveFronts[0].position.x;
+  ctx.drawFocus(10,1,.4,true);assert.equal(ctx.impactCrown.visible,true);assert.equal(ctx.impactCrown.position.x,10);
+  assert.ok(ctx.waveFronts[0].position.x>x);assert.ok(ctx.corona.scale.y>ctx.core.scale.y);
 });

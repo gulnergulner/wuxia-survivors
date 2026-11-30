@@ -305,7 +305,20 @@ function ownGlow(c,o=1){return new THREE.MeshBasicMaterial({color:c,transparent:
 const ringGeo=new THREE.RingGeometry(0.9,1,64);ringGeo.rotateX(-Math.PI/2);
 const discGeo=new THREE.CircleGeometry(1,40);discGeo.rotateX(-Math.PI/2);
 const gBlade=new THREE.ConeGeometry(0.22,2.6,4);gBlade.rotateZ(-Math.PI/2);
-const gBullet=new THREE.CapsuleGeometry(0.13,0.7,3,6);gBullet.rotateZ(Math.PI/2);
+// Paint each palette once. The dark rim uses normal alpha so it remains visible over bloom.
+const gBullet=new THREE.PlaneGeometry(1.55,0.8);gBullet.rotateX(-Math.PI/2);
+const shotPaint=new Map();
+function shotMaterial(color,hostile=false){
+  const key=color+(hostile?0x1000000:0);if(shotPaint.has(key))return shotPaint.get(key);
+  const c=document.createElement('canvas');c.width=96;c.height=64;const g=c.getContext('2d');
+  const tint='#'+color.toString(16).padStart(6,'0');
+  const fill=g.createLinearGradient(4,32,88,32);fill.addColorStop(0,hostile?'#480960':'#27246f');fill.addColorStop(.58,tint);fill.addColorStop(1,'#fff7ed');
+  g.beginPath();g.moveTo(5,32);g.quadraticCurveTo(43,29,58,9);g.bezierCurveTo(94,1,103,53,64,55);g.quadraticCurveTo(39,36,5,32);g.closePath();
+  g.fillStyle=fill;g.fill();g.lineWidth=4;g.strokeStyle=hostile?'#450746':'#332259';g.stroke();
+  g.beginPath();g.ellipse(70,30,13,8,-.28,0,TAU);g.fillStyle='#fff9ed';g.fill();
+  const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
+  const mat=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,side:THREE.DoubleSide});shotPaint.set(key,mat);return mat;
+}
 const gRain=new THREE.ConeGeometry(0.45,7,4);gRain.rotateX(Math.PI);
 const pillarFx=new THREE.CylinderGeometry(1,1,60,10,1,true);pillarFx.translate(0,30,0);
 const faceDir=(m,dx,dz)=>{m.rotation.y=-Math.atan2(dz,dx);};
@@ -596,9 +609,17 @@ beamShape.rotateZ(Math.PI/2);beamShape.translate(0.5,0,0);
 const sheath=new THREE.Mesh(beamShape,ownGlow(0x33cfff,0.48)),core=new THREE.Mesh(beamShape,glowMat(0xdbffff));
 const filaments=[-1,1].map(()=>new THREE.Mesh(beamShape,glowMat(0x829aff)));
 const flare=new THREE.Mesh(new THREE.OctahedronGeometry(1),glowMat(0xacffff));
-beam.add(sheath,core,...filaments,flare);beam.visible=false;scene.add(beam);
+// Reuse the halo and traveling wave fronts rather than spawning a mesh per laser tick.
+const corona=new THREE.Mesh(beamShape,ownGlow(0x216aff,.26));
+const waveGeo=new THREE.TorusGeometry(1,.12,5,20);waveGeo.rotateY(Math.PI/2);
+const waveMat=ownGlow(0x64edff,.82),waveFronts=Array.from({length:4},()=>new THREE.Mesh(waveGeo,waveMat));
+const crownGeo=new THREE.BufferGeometry(),rays=[];
+for(let i=0;i<12;i++){const a=i*TAU/12,r=i%2?1.4:2.1;rays.push(.48*Math.cos(a),0,.48*Math.sin(a),r*Math.cos(a),0,r*Math.sin(a));}
+crownGeo.setAttribute('position',new THREE.Float32BufferAttribute(rays,3));
+const impactCrown=new THREE.LineSegments(crownGeo,new THREE.LineBasicMaterial({color:0xffe6a4}));
+beam.add(sheath,core,...filaments,flare,corona,...waveFronts,impactCrown);beam.visible=false;scene.add(beam);
 function laserWidth(lv,area){return (0.34+0.12*(lv-1))*area;}
-function drawFocus(length,width,age){
+function drawFocus(length,width,age,contact=false){
   const open=(1-Math.min(1,age/0.32))**2;
   const pulse=1+0.08*Math.sin(G.time*34),join=Math.min(length,3+width);
   // Side emitters form a triangle that collapses into a single bright column.
@@ -609,6 +630,13 @@ function drawFocus(length,width,age){
   }
   const start=join*open;
   for(const [mesh,r] of [[sheath,width*pulse],[core,width*.5]]){mesh.position.x=start;mesh.scale.set(length-start,r,r);}
+  const span=length-start;
+  corona.position.x=start;corona.scale.set(span,width*1.85*pulse,width*1.85*pulse);
+  for(let i=0;i<waveFronts.length;i++){
+    const t=(age*1.65+i/waveFronts.length)%1,m=waveFronts[i],r=width*(1+.3*t);
+    m.visible=span>2*width;m.position.x=start+span*t;m.scale.set(width*.45,r,r);
+  }
+  impactCrown.visible=contact;impactCrown.position.x=length;impactCrown.rotation.y=age*3;impactCrown.scale.setScalar(width*(1.3+.15*Math.sin(age*24)));
   flare.position.x=length;flare.scale.setScalar(Math.min(length,width*(1.1+.18*Math.sin(G.time*27))));flare.rotation.x=G.time*9;
 }
 function showFireMode(){
@@ -646,7 +674,7 @@ const SK={
       if(P.laser){
         beam.visible=true;const width=laserWidth(lv,P.area),reach=circleReach(mx,mz,dx,dz,38),hits=laserHits(mx,mz,dx,dz,width,reach),limit=lv>=7?4:lv>=4?2:1;
         const length=hits.length>=limit?hits[limit-1].d:reach;
-        beam.position.set(mx,1.95,mz);faceDir(beam,dx,dz);drawFocus(length,width,P.focusAge);P.focusAge+=dt;
+        beam.position.set(mx,1.95,mz);faceDir(beam,dx,dz);drawFocus(length,width,P.focusAge,hits.length>=limit);P.focusAge+=dt;
         pg.userData.flash.material=glowMat(0x69eeff);
         if(tick)for(const {e,d} of hits.slice(0,limit)){if(e.dead)continue;const damage=power*cnt*1.15;hurt(e,'sword',damage);burst(mx+dx*d,1.95,mz+dz*d,4,0x69eeff,5,0.8,0.18,0);if(lv>=8)roundExplosion(e.x,e.z,e,damage);}
         return;
@@ -654,7 +682,7 @@ const SK={
       const tracer=lv>=8?0xff6040:lv>=4?0x62eaff:lv>=3?0xffa034:0xffe070;
       pg.userData.flash.material=glowMat(tracer);
       for(let i=-cnt;i<=cnt;i++){const a=aim+i*0.075;
-        const m=new THREE.Mesh(gBullet,glowMat(tracer));m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;m.position.set(mx,1.95,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
+        const m=new THREE.Mesh(gBullet,shotMaterial(i===0?0xffdc53:tracer));m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;m.position.set(mx,1.95,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
         projs.push({m,tracer,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
       burst(mx,1.95,mz,6,0xffc040,7,0.9,0.15,0);
     }},
@@ -859,10 +887,10 @@ function clearWave(){
 }
 
 /* ================= 적 투사체 ================= */
-const ebGeo=new THREE.SphereGeometry(0.5,10,8);
+const ebGeo=new THREE.PlaneGeometry(1.4,1.12);ebGeo.rotateX(-Math.PI/2);
 function enemyShot(shooter,a,spd,dmg,col=0xff3a5a){
   const {x,z,crit,critDamage}=shooter;
-  const m=new THREE.Mesh(ebGeo,glowMat(col));m.position.set(x,1.4,z);scene.add(m);
+  const m=new THREE.Mesh(ebGeo,shotMaterial(col===0xff3a5a?0xf368fa:col,true));faceDir(m,Math.cos(a),Math.sin(a));m.position.set(x,1.4,z);scene.add(m);
   ebul.push({m,x,z,crit,critDamage,vx:Math.cos(a)*spd,vz:Math.sin(a)*spd,dmg,life:5});
 }
 
