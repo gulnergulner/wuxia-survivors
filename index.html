@@ -432,16 +432,20 @@ const MUZZLE_REACH=2.3;
     return {hip,knee,ankle};
   });
 
-  const gun=new THREE.Group();torso.add(gun);
   const barrelEnd=MUZZLE_REACH/MECH_SCALE;
-  box(.7,.3,.37,steel,.67,MUZZLE_HEIGHT,0,gun);
-  box(.46,.13,.39,trim,.72,MUZZLE_HEIGHT+.17,0,gun);
-  box(.58,.19,.22,joint,1.21,MUZZLE_HEIGHT,0,gun);
-  box(.19,.26,.28,steel,barrelEnd-.095,MUZZLE_HEIGHT,0,gun);
-  box(.018,.11,.14,glass,barrelEnd+.01,MUZZLE_HEIGHT,0,gun);
-  const flash=add(new THREE.OctahedronGeometry(.22),glowMat(0xffd040),barrelEnd,MUZZLE_HEIGHT,0,gun);
-  flash.visible=false;
-  Object.assign(pg.userData,{legs,torso,gun,flash});pg.scale.setScalar(MECH_SCALE);
+  const cannons=[-.65,.65].map(z=>{
+    const gun=new THREE.Group();gun.position.z=z;torso.add(gun);
+    box(.45,.24,.32,joint,.17,MUZZLE_HEIGHT,0,gun);
+    box(.7,.3,.37,steel,.67,MUZZLE_HEIGHT,0,gun);
+    box(.46,.13,.39,trim,.72,MUZZLE_HEIGHT+.17,0,gun);
+    box(.58,.19,.22,joint,1.21,MUZZLE_HEIGHT,0,gun);
+    box(.19,.26,.28,steel,barrelEnd-.095,MUZZLE_HEIGHT,0,gun);
+    box(.018,.11,.14,glass,barrelEnd+.01,MUZZLE_HEIGHT,0,gun);
+    const flash=add(new THREE.OctahedronGeometry(.22),glowMat(0xffd040),barrelEnd,MUZZLE_HEIGHT,0,gun);
+    flash.visible=false;
+    return {gun,flash,muzzle:new THREE.Vector3(),beamOrigin:new THREE.Vector3()};
+  });
+  Object.assign(pg.userData,{legs,torso,cannons});pg.scale.setScalar(MECH_SCALE);
 
   const marker=new THREE.Group();
   const material=new THREE.MeshBasicMaterial({color:0x6eefff,transparent:true,opacity:.4,depthWrite:false,side:THREE.DoubleSide});
@@ -461,7 +465,7 @@ let state='menu';
 const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
 const P={};
 function resetPlayer(){
-  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,skills:{sword:1},items:{},t:{},walk:0});
+  Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,centerGun:0,skills:{sword:1},items:{},t:{},walk:0});
 }
 let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
 const keys={};
@@ -658,16 +662,17 @@ crownGeo.setAttribute('position',new THREE.Float32BufferAttribute(rays,3));
 const impactCrown=new THREE.LineSegments(crownGeo,new THREE.LineBasicMaterial({color:0xffe6a4}));
 beam.add(sheath,core,...filaments,flare,corona,...waveFronts,impactCrown);beam.visible=false;scene.add(beam);
 function laserWidth(lv,area){return (0.34+0.12*(lv-1))*area;}
-function drawFocus(length,width,age,contact=false){
+function drawFocus(length,width,age,contact,cannons){
   const open=(1-Math.min(1,age/0.32))**2;
-  const pulse=1+0.08*Math.sin(G.time*34),join=Math.min(length,3+width);
-  // Side emitters form a triangle that collapses into a single bright column.
-  const spread=Math.min(length*0.35,width*(0.46+3.6*open));
-  for(let i=0;i<2;i++){
-    const z=i?spread:-spread,m=filaments[i];m.position.set(0,0,z);
-    m.rotation.y=Math.atan2(z,join);m.scale.set(Math.hypot(join,z),width*.18,width*.18);
+  const pulse=1+0.08*Math.sin(G.time*34);
+  const join=Math.min(length,(1.25+width)*(1+open));
+  for(const [i,{beamOrigin}] of cannons.entries()){
+    const {x,y,z}=beamOrigin,m=filaments[i],dx=join-x;
+    m.position.copy(beamOrigin);
+    m.rotation.set(0,Math.atan2(z,dx),Math.atan2(-y,Math.hypot(dx,z)),'YXZ');
+    m.scale.set(Math.hypot(dx,y,z),width*.18,width*.18);
   }
-  const start=join*open;
+  const start=join;
   for(const [mesh,r] of [[sheath,width*pulse],[core,width*.5]]){mesh.position.x=start;mesh.scale.set(length-start,r,r);}
   const span=length-start;
   corona.position.x=start;corona.scale.set(span,width*1.85*pulse,width*1.85*pulse);
@@ -699,7 +704,7 @@ function roundExplosion(x,z,primary,damage){
   for(const e of enemies)if(targetable(e)&&e!==primary&&(e.x-x)**2+(e.z-z)**2<16)hurt(e,'sword',damage*0.5);
 }
 const SK={
-  sword:{name:'연발사격',code:'BALLISTIC',icon:'🔫',color:'#ffd23a',desc:'넓은 탄막과 집중 레이저를 전환한다.',
+  sword:{name:'연발사격',code:'BALLISTIC',icon:'🔫',color:'#ffd23a',desc:'양팔 포신에서 탄막을 쏘거나 두 빔을 집중 레이저로 모은다.',
     mile:{2:'위력 증가',3:'탄막 2줄 추가 · 레이저 강화',4:'관통 사격',5:'탄막 2줄 추가 · 레이저 강화',7:'탄막 2줄 추가 · 관통 증가',8:'폭발 사격'},
     update(lv,dt){
       const cnt=1+Math.floor((lv-1)/2),period=cdOf(0.14,lv);
@@ -710,20 +715,36 @@ const SK={
       const mx=P.x+dx*offset,mz=P.z+dz*offset,my=pg.position.y+MUZZLE_HEIGHT*MECH_SCALE,power=(10+5*(lv-1))*0.14/0.45;
       if(target){P.aimA=P.face=aim;P.aimT=0.16;pg.rotation.y=-aim;}
       if(tick){sfx(P.laser?'laser':'shot');P.t.sword+=period;P.slash=0.12;}
+      const cannons=pg.userData.cannons;
+      for(const {flash,muzzle} of cannons)flash.getWorldPosition(muzzle);
       if(P.laser){
         beam.visible=true;const width=laserWidth(lv,P.area),reach=circleReach(mx,mz,dx,dz,38),hits=laserHits(mx,mz,dx,dz,width,reach),limit=lv>=7?4:lv>=4?2:1;
         const length=hits.length>=limit?hits[limit-1].d:reach;
-        beam.position.set(mx,my,mz);faceDir(beam,dx,dz);drawFocus(length,width,P.focusAge,hits.length>=limit);P.focusAge+=dt;
-        pg.userData.flash.material=glowMat(0x69eeff);
+        beam.position.set(mx,my,mz);faceDir(beam,dx,dz);
+        for(const {flash,muzzle,beamOrigin} of cannons){
+          const x=muzzle.x-mx,z=muzzle.z-mz;
+          beamOrigin.set(x*dx+z*dz,muzzle.y-my,z*dx-x*dz);
+          flash.material=glowMat(0x69eeff);
+        }
+        drawFocus(length,width,P.focusAge,hits.length>=limit,cannons);P.focusAge+=dt;
         if(tick)for(const {e,d} of hits.slice(0,limit)){if(e.dead)continue;const damage=power*cnt*1.15;hurt(e,'sword',damage);burst(mx+dx*d,my,mz+dz*d,4,0x69eeff,5,0.8,0.18,0);if(lv>=8)roundExplosion(e.x,e.z,e,damage);}
         return;
       }
       const tracer=lv>=8?0xff6040:lv>=4?0x62eaff:lv>=3?0xffa034:0xffe070;
-      pg.userData.flash.material=glowMat(tracer);
-      for(let i=-cnt;i<=cnt;i++){const a=aim+i*0.075;
-        const m=new THREE.Mesh(gBullet,shotMaterial(i===0?0xffdc53:tracer));m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;m.position.set(mx,my,mz);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
-        projs.push({m,tracer,x:mx,z:mz,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});}
-      burst(mx,my,mz,6,0xffc040,7,0.9,0.15,0);
+      P.centerGun=1-P.centerGun;
+      for(const {flash,muzzle} of cannons){
+        flash.material=glowMat(tracer);
+        burst(muzzle.x,muzzle.y,muzzle.z,3,0xffc040,7,0.9,0.15,0);
+      }
+      for(let i=-cnt;i<=cnt;i++){
+        const a=aim+i*0.075,{muzzle}=cannons[i<0?0:i>0?1:P.centerGun];
+        const m=new THREE.Mesh(gBullet,shotMaterial(i===0?0xffdc53:tracer));
+        m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;
+        m.position.copy(muzzle);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
+        // The tracer starts at the physical barrel and joins the existing hit path.
+        const leadX=muzzle.x-mx,leadZ=muzzle.z-mz;
+        projs.push({m,tracer,x:mx,z:mz,leadX,leadZ,lead:1,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});
+      }
     }},
   orbit:{name:'궤도 블레이드',code:'ORBIT',icon:'🌀',color:'#9fb0ff',desc:'회전하는 블레이드가 메카 주변의 적을 벤다.',
     mile:{2:'블레이드 +1',3:'회전 속도·위력 증가',4:'블레이드 +1',5:'블레이드 +1',7:'블레이드 +1',8:'블레이드 +1, 회전 범위 확대'},
@@ -954,8 +975,11 @@ function animatePlayer(dt,moving){
   U.torso.rotation.x+=((moving?Math.sin(P.walk)*.075:0)-U.torso.rotation.x)*blend;
   P.slash=Math.max(0,(P.slash||0)-dt);
   const r=P.slash>0?P.slash/0.12:0;
-  U.gun.position.x=-r*0.12;
-  U.flash.visible=r>0.35;if(U.flash.visible){const s=0.8+Math.random()*0.6;U.flash.scale.set(s*1.8,s,s);U.flash.rotation.x=Math.random()*TAU;}
+  for(const {gun,flash} of U.cannons){
+    gun.position.x=-r*0.12;
+    flash.visible=r>0.35;
+    if(flash.visible){const s=0.8+Math.random()*0.6;flash.scale.set(s*1.8,s,s);flash.rotation.x=Math.random()*TAU;}
+  }
 }
 function updatePlayer(dt){
   const [ix,iz]=inputVec();const sp=9*P.spd;
@@ -1025,9 +1049,12 @@ function updateProjectiles(dt){
     const py=p.m.position.y;
     if(!inRange(p.x,p.z)){p.life=0;continue;}
     const step=circleReach(p.x,p.z,p.vx,p.vz,dt);
-    p.x+=p.vx*step;p.z+=p.vz*step;p.life=step<dt?0:p.life-dt;p.m.position.x=p.x;p.m.position.z=p.z;
-    spawnP(p.x,py,p.z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,p.tracer,1.1,0);
-    spawnP(p.x-p.vx*0.015,py,p.z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
+    p.x+=p.vx*step;p.z+=p.vz*step;p.life=step<dt?0:p.life-dt;
+    p.lead=Math.max(0,p.lead-step*14);
+    const x=p.x+p.leadX*p.lead,z=p.z+p.leadZ*p.lead;
+    p.m.position.x=x;p.m.position.z=z;
+    spawnP(x,py,z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,p.tracer,1.1,0);
+    spawnP(x-p.vx*0.015,py,z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
     for(const e of enemies){if(!targetable(e)||p.hit.has(e))continue;
       if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
         if(p.boom)roundExplosion(p.x,p.z,e,p.dmg);
