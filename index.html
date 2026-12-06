@@ -693,30 +693,43 @@ const KAIJU=[
   {name:'보이드웜',title:'공허 절단광',kind:'maw',legs:'crawler',scale:6.55,radius:7.0,speed:2.37,armor:34,eye:0x969bff,attack:0x9581ff,cycle:5.3},
   {name:'이클립스',title:'이중 낙성',kind:'crown',legs:'tendril',scale:6.85,radius:7.4,speed:2.42,armor:45,eye:0xff92e5,attack:0xf862f2,cycle:5.1},
 ];
+function kaijuPart(parts,mode,pivot,side=0){
+  const part={mode,pivot,side,solid:[],lights:[]};
+  parts.push(part);return part;
+}
+function finishKaijuModel(solid,lights,parts){
+  const join=geometries=>geometries.length?mergeGeometries(geometries.map(g=>g.index?g.toNonIndexed():g)):null;
+  return {body:join(solid),glow:join(lights),leg:null,parts:parts.map(part=>{
+    const [x,y,z]=part.pivot;
+    return {mode:part.mode,pivot:part.pivot,side:part.side,body:join(part.solid).translate(-x,-y,-z),glow:join(part.lights)?.translate(-x,-y,-z)};
+  })};
+}
 function alien(){
-  const hide=0x744463,plate=0x3b274a,bone=0xedb78d,b=[],gl=[];
+  const hide=0x744463,plate=0x3b274a,bone=0xedb78d,b=[],gl=[],parts=[];
+  const head=kaijuPart(parts,'head',[.48,1.38,0]),jaw=kaijuPart(parts,'jaw',[.76,1.12,0]);
+  const tail=kaijuPart(parts,'tail',[-1.03,1.02,0]);
   const sphere=new THREE.SphereGeometry(1,14,9),spine=new THREE.ConeGeometry(.25,1,5);
   b.push(tc(sphere,hide,-.16,1.12,0,0,0,0,1.18,.8,.93));
-  b.push(tc(sphere,plate,.87,1.5,0,0,0,-.2,.7,.52,.53));
-  b.push(tc(eB(.77,.22,.76),hide,1.08,1.1,0));
+  head.solid.push(tc(sphere,plate,.87,1.5,0,0,0,-.2,.7,.52,.53));
+  jaw.solid.push(tc(eB(.77,.22,.76),hide,1.08,1.1,0));
   for(let i=0;i<4;i++){
     const x=-1.1+i*.4;
     b.push(tc(spine,bone,x,1.98+.1*i,0,0,0,.56,.74,.84,.52));
-    b.push(tc(new THREE.ConeGeometry(.052,.21,4),bone,1.4,1.23,(i-1.5)*.2,0,0,Math.PI));
+    head.solid.push(tc(new THREE.ConeGeometry(.052,.21,4),bone,1.4,1.23,(i-1.5)*.2,0,0,Math.PI));
   }
-  b.push(tc(spine,plate,-1.38,1.03,0,0,0,1.35,1.65,1.6,1.65));
+  tail.solid.push(tc(spine,plate,-1.38,1.03,0,0,0,1.35,1.65,1.6,1.65));
   for(const side of [-1,1]){
     b.push(tc(sphere,plate,.53,1.18,side*.64,0,0,-.36,.51,.41,.33));
     b.push(tc(sphere,hide,-.79,.91,side*.54,0,0,-.35,.41,.36,.34));
-    b.push(tc(spine,bone,.63,1.7,side*.44,side*.6,0,.48,.8,.9,.78));
-    gl.push(tc(eB(.24,.096,.14),0,1.22,1.63,side*.4));
+    head.solid.push(tc(spine,bone,.63,1.7,side*.44,side*.6,0,.48,.8,.9,.78));
+    head.lights.push(tc(eB(.24,.096,.14),0,1.22,1.63,side*.4));
     for(let i=0;i<3;i++){
       b.push(tc(sphere,0x59364a,-.58+i*.34,1.63-i*.06,side*(.54+i*.07),side*.3,0,.23,.36,.18,.34));
       gl.push(tc(eB(.17,.07,.08),0,-.55+i*.29,1.35,side*(.82+i*.035),0,.25*side,.22));
     }
   }
-  gl.push(tc(sphere,0,1.43,1.28,0,0,0,0,.12,.14,.24));
-  return {body:mergeGeometries(b),glow:mergeGeometries(gl),leg:null};
+  head.lights.push(tc(sphere,0,1.43,1.28,0,0,0,0,.12,.14,.24));
+  return finishKaijuModel(b,gl,parts);
 }
 const kaijuModels=new Map();
 function kaijuGeometry(beast){
@@ -724,13 +737,15 @@ function kaijuGeometry(beast){
   return kaijuModels.get(beast.kind);
 }
 function buildKaijuModel(kind){
-  const b=[],gl=[];
+  const b=[],gl=[],parts=[];
+  let solid=b,lights=gl;
+  const use=part=>{solid=part?.solid??b;lights=part?.lights??gl;};
   const sphere=new THREE.SphereGeometry(1,16,11),crystal=new THREE.IcosahedronGeometry(1,0);
   const horn=new THREE.ConeGeometry(1,1,6),octa=new THREE.OctahedronGeometry(1);
-  const volume=(color,x,y,z,sx,sy,sz,rz=0)=>b.push(tc(sphere,color,x,y,z,0,0,rz,sx,sy,sz));
-  const shard=(color,x,y,z,sx,sy,sz,rx,rz)=>b.push(tc(crystal,color,x,y,z,rx,0,rz,sx,sy,sz));
-  const spike=(color,x,y,z,sx,sy,sz,rx,rz)=>b.push(tc(horn,color,x,y,z,rx,0,rz,sx,sy,sz));
-  const light=(x,y,z,sx,sy,sz)=>gl.push(tc(octa,0,x,y,z,0,0,0,sx,sy,sz));
+  const volume=(color,x,y,z,sx,sy,sz,rz=0)=>solid.push(tc(sphere,color,x,y,z,0,0,rz,sx,sy,sz));
+  const shard=(color,x,y,z,sx,sy,sz,rx,rz)=>solid.push(tc(crystal,color,x,y,z,rx,0,rz,sx,sy,sz));
+  const spike=(color,x,y,z,sx,sy,sz,rx,rz)=>solid.push(tc(horn,color,x,y,z,rx,0,rz,sx,sy,sz));
+  const light=(x,y,z,sx,sy,sz)=>lights.push(tc(octa,0,x,y,z,0,0,0,sx,sy,sz));
 
   if(kind==='crab'){
     volume(0x332b39,-.27,1.02,0,1.02,.61,1.19);
@@ -738,10 +753,12 @@ function buildKaijuModel(kind){
     volume(0x4b243c,.62,1.03,0,.56,.40,.69);
     for(let i=0;i<5;i++)shard(i%2?0x65415a:0xa55967,-.97+i*.29,1.69,0,.24,.42,.7,0,.26);
     for(const side of [-1,1]){
+      use(kaijuPart(parts,'claw',[.25,.98,side*.78],side));
       volume(0x933f53,.52,1.0,side*.91,.58,.30,.31,-.25);
       volume(0x63364b,1.17,.83,side*1.05,.48,.32,.34,.20);
       spike(0xd9a592,1.55,.94,side*.94,.18,.70,.17,0,-1.16);
       spike(0x9b5966,1.48,.73,side*1.19,.14,.64,.18,0,-1.42);
+      use();
       for(let j=0;j<3;j++)light(1.0-j*.07,1.20+j*.10,side*(.34+j*.14),.067,.065,.077);
     }
   }else if(kind==='armor'){
@@ -753,54 +770,67 @@ function buildKaijuModel(kind){
       for(const side of [-1,1])spike(0xd9b47b,x,y+.23,side*(.77-i*.045),.16,.76,.17,side*.82,.44);
       light(x-.12,y+.44,0,.12,.095,.30);
     }
+    use(kaijuPart(parts,'tail',[-1.25,.74,0]));
     volume(0xa07d4f,-2.19,.70,0,.57,.37,.50);
     spike(0x604531,-1.58,.74,0,.33,1.12,.32,0,1.49);
+    use();
     for(const side of [-1,1])light(1.34,1.02,side*.31,.092,.078,.099);
   }else if(kind==='mantle'){
     volume(0x254a53,-.37,1.28,0,.99,1.00,.69,.28);
     volume(0x4a787a,-.57,1.69,0,.83,.79,.65,.32);
     volume(0x172b39,.51,1.20,0,.52,.47,.56);
     for(const side of [-1,1]){
+      use(kaijuPart(parts,'mantle',[-.43,1.24,side*.37],side));
       for(let i=0;i<4;i++){
         const z=side*(.45+i*.23);
         volume(i%2?0x568d8c:0x356674,.08-i*.17,1.21-i*.145,z,.83-i*.065,.14,.18,-.25+i*.08);
         light(.71-i*.15,1.01-i*.13,z,.12,.08,.085);
       }
       shard(0x7ab5aa,-.72,1.66,side*.69,.46,.47,.31,side*.57,.28);
+      use();
       light(.86,1.33,side*.28,.12,.15,.12);
     }
     for(let i=0;i<5;i++)light(-.73-i*.11,2.08-i*.14,.30,.10,.06,.055);
   }else if(kind==='maw'){
+    const tail=kaijuPart(parts,'tail',[-1.01,.63,.36]);
     for(let i=0;i<7;i++){
+      if(i===4)use(tail);
       const x=.40-i*.43,z=Math.sin(i*.60)*.43;
       volume(i%2?0x343559:0x4d4d73,x,.78-i*.053,z,.48,.48-i*.04,.55-i*.045,-.09);
       spike(0x797599,x,.98-i*.041,z,.17,.68-i*.045,.17,0,.5);
       for(const side of [-1,1])light(x,.76-i*.06,z+side*(.46-i*.042),.12,.066,.078);
     }
+    const head=kaijuPart(parts,'head',[.50,.88,0]),jaw=kaijuPart(parts,'jaw',[.84,.67,0]);
+    use(head);
     volume(0x222439,1.04,.87,0,.68,.57,.57,.21);
     volume(0x171625,1.41,.82,0,.48,.32,.51);
     volume(0x575172,1.35,1.10,0,.58,.15,.58,-.09);
-    volume(0x413c63,1.32,.61,0,.58,.15,.56,.10);
+    use(jaw);volume(0x413c63,1.32,.61,0,.58,.15,.56,.10);
     for(let i=0;i<7;i++){
       const z=(i-3)*.147;
-      spike(0xf0d9bf,1.62,1.02,z,.063,.27+Math.abs(i-3)*.018,.059,0,Math.PI);
-      spike(0xa49dc0,1.66,.73,z,.048,.24,.05,0,.39);
+      use(head);spike(0xf0d9bf,1.62,1.02,z,.063,.27+Math.abs(i-3)*.018,.059,0,Math.PI);
+      use(jaw);spike(0xa49dc0,1.66,.73,z,.048,.24,.05,0,.39);
     }
+    use(head);
     for(const side of [-1,1])light(1.33,1.37,side*.33,.09,.075,.13);
   }else{
     volume(0x35253f,-.23,1.23,0,1.19,.77,.81);
     volume(0x51334b,.49,1.38,0,.61,.59,.67,-.30);
     shard(0x231a32,.84,1.45,0,.53,.58,.54,0,.15);
     light(1.11,1.44,0,.19,.32,.28);
-    for(const side of [-1,1])for(let i=0;i<4;i++){
-      const x=.13-i*.32,y=1.57+i*.19,z=side*(.65+i*.18);
-      shard(i%2?0x7e496d:0xb0759b,x,y,z,.34,.88-i*.043,.26,side*(.52+i*.09),.55);
-      light(x-.18,y+.43,z+side*.27,.095,.19,.11);
+    for(const side of [-1,1]){
+      use(kaijuPart(parts,'crown',[-.34,1.49,side*.5],side));
+      for(let i=0;i<4;i++){
+        const x=.13-i*.32,y=1.57+i*.19,z=side*(.65+i*.18);
+        shard(i%2?0x7e496d:0xb0759b,x,y,z,.34,.88-i*.043,.26,side*(.52+i*.09),.55);
+        light(x-.18,y+.43,z+side*.27,.095,.19,.11);
+      }
     }
+    use();
     for(let i=0;i<4;i++)spike(0xa591b4,-.63-i*.28,1.6-i*.14,0,.15,.98,.21,0,.8);
     for(const side of [-1,1])light(.91,1.76,side*.31,.078,.068,.094);
   }
-  return {body:mergeGeometries(b.map(g=>g.index?g.toNonIndexed():g)),glow:mergeGeometries(gl),leg:null};
+  return finishKaijuModel(b,gl,parts);
 }
 const bossThighGeo=tc(new THREE.CylinderGeometry(.2,.29,1,9),0x593752,0,0,0);
 const bossShinGeo=tc(new THREE.CylinderGeometry(.24,.17,1,8),0x443148,0,0,0);
@@ -817,63 +847,142 @@ const bossShadowMat=(()=>{
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
   return new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.67});
 })();
-const bossLegUp=new THREE.Vector3(0,1,0),bossLink=new THREE.Vector3();
+const bossLegUp=new THREE.Vector3(0,1,0),bossLink=new THREE.Vector3(),bossBend=new THREE.Vector3();
+const bossMouth=new THREE.Vector3();
+const KAIJU_WINDUP=1.35;
+const KAIJU_MOTION={
+  horn:{step:.37,gap:.14,lift:.18,recover:.74,sink:.10,windPitch:.20,hitPitch:-.18},
+  crab:{step:.25,gap:.082,lift:.25,recover:.56,sink:.06,windPitch:.085,hitPitch:-.13},
+  armor:{step:.42,gap:.15,lift:.15,recover:.95,sink:.20,windPitch:-.08,hitPitch:-.23},
+  mantle:{step:.33,gap:.096,lift:.22,recover:.68,sink:.085,windPitch:.14,hitPitch:-.12},
+  maw:{step:.31,gap:.10,lift:.16,recover:.77,sink:.12,windPitch:.22,hitPitch:-.08},
+  crown:{step:.34,gap:.105,lift:.24,recover:.84,sink:.075,windPitch:.15,hitPitch:-.20},
+};
 const BOSS_STANCES={
-  heavy:{rows:[[.56,1.16,.66,.91,1.12],[-.82,.94,.55,-1.13,.9]],thickness:1.08,rise:0,spread:.14},
-  spider:{rows:[[.60,1.11,.72,1.19,1.31],[.24,1.15,.85,.61,1.84],[-.23,1.08,.87,-.47,1.96],[-.66,1.0,.72,-1.34,1.58]],thickness:.59,rise:.33,spread:.22},
-  crawler:{rows:[[.62,.93,.64,.86,.91],[.05,.92,.73,.06,1.14],[-.65,.72,.58,-.92,.92]],thickness:.84,rise:.015,spread:.16},
-  tendril:{rows:[[.36,1.27,.57,.83,.94],[-.16,1.15,.68,-.18,1.31],[-.72,1.14,.55,-1.27,1.19]],thickness:.68,rise:.12,spread:.22},
+  heavy:{rows:[[.56,1.16,.66,.91,1.12],[-.82,.94,.55,-1.13,.9]],order:[2,0,3,1],thickness:1.08,bend:.24},
+  spider:{rows:[[.60,1.11,.72,1.19,1.31],[.24,1.15,.85,.61,1.84],[-.23,1.08,.87,-.47,1.96],[-.66,1.0,.72,-1.34,1.58]],order:[0,7,3,4,1,6,2,5],thickness:.59,bend:.88},
+  crawler:{rows:[[.62,.93,.64,.86,.91],[.05,.92,.73,.06,1.14],[-.65,.72,.58,-.92,.92]],order:[4,1,2,5,0,3],thickness:.84,bend:.30},
+  tendril:{rows:[[.36,1.27,.57,.83,.94],[-.16,1.15,.68,-.18,1.31],[-.72,1.14,.55,-1.27,1.19]],order:[0,5,2,1,4,3],thickness:.68,bend:.53},
 };
 function makeBossGait(root,material,beast){
   const shadow=new THREE.Mesh(bossShadowGeo,bossShadowMat);shadow.position.set(-.26,.009,0);root.add(shadow);
   const legs=[],stance=BOSS_STANCES[beast.legs];
   if(beast.legs==='spider')shadow.scale.z=1.35;
-  for(const [i,[x,y,z,stanceX,stanceZ]] of stance.rows.entries())for(const side of [-1,1]){
+  for(const [x,y,z,stanceX,stanceZ] of stance.rows)for(const side of [-1,1]){
     const thigh=new THREE.Mesh(bossThighGeo,material),shin=new THREE.Mesh(bossShinGeo,material);
     const paw=new THREE.Mesh(bossPawGeo,material);root.add(thigh,shin,paw);
     for(const link of [thigh,shin])link.scale.set(stance.thickness,1,stance.thickness);
     paw.scale.setScalar(stance.thickness);
-    legs.push({pair:(i+(side===1?1:0))%2,side,thigh,shin,paw,
-      hip:new THREE.Vector3(x,y,side*z),knee:new THREE.Vector3(),stanceX,stanceZ:side*stanceZ});
+    const reach=Math.hypot(stanceX-x,y-.11*stance.thickness,stanceZ-z);
+    legs.push({thigh,shin,paw,hip:new THREE.Vector3(),knee:new THREE.Vector3(),
+      anchor:new THREE.Vector3(x,y,side*z),pole:new THREE.Vector3(stanceX>0 ? .43 : -.47,stance.bend,side),
+      upper:reach*.56+.09,lower:reach*.54+.09,stanceX,stanceZ:side*stanceZ,yaw:0,phase:0,step:null});
   }
-  return {legs,stance,pair:0,elapsed:0,stepping:false};
+  return {legs,order:stance.order,motion:KAIJU_MOTION[beast.kind],next:0,untilStep:0,travelX:0,travelZ:0,distance:0,weight:0,impact:0,turn:0};
 }
 function placeBossLink(mesh,a,b){
   const direction=bossLink.subVectors(b,a);
   mesh.position.copy(a).addScaledVector(direction,.5);mesh.scale.y=direction.length()*1.13;
   mesh.quaternion.setFromUnitVectors(bossLegUp,direction.normalize());
 }
-function animateBossGait(e,dt){
+function turnDelta(from,to){return Math.atan2(Math.sin(to-from),Math.cos(to-from));}
+function advanceBossFeet(e,dt){
   const gait=e.gait,scale=e.mesh.scale.x,yaw=e.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
   const vx=(e.x-(gait.x??e.x))/Math.max(.001,dt),vz=(e.z-(gait.z??e.z))/Math.max(.001,dt);
   gait.x=e.x;gait.z=e.z;
+  gait.distance+=Math.hypot(vx,vz)*dt;
+  gait.untilStep=Math.max(0,gait.untilStep-dt);
+  let swings=0;
   for(const leg of gait.legs){
     leg.restX=e.x+(c*leg.stanceX+s*leg.stanceZ)*scale;
     leg.restZ=e.z+(-s*leg.stanceX+c*leg.stanceZ)*scale;
-    leg.x??=leg.restX;leg.z??=leg.restZ;
+    if(leg.x===undefined){leg.x=leg.restX;leg.z=leg.restZ;leg.yaw=yaw;}
+    leg.phase=0;leg.landed=false;
+    if(!leg.step)continue;
+    const step=leg.step,t=Math.min(1,(step.age+=dt)/gait.motion.step);
+    const eased=t*t*(3-2*t);
+    leg.x=step.x+(step.tx-step.x)*eased;leg.z=step.z+(step.tz-step.z)*eased;
+    leg.yaw=step.yaw+step.turn*eased;leg.phase=t;
+    if(t===1){leg.step=null;leg.landed=true;}else swings++;
   }
-  if(!gait.stepping&&gait.legs.some(leg=>leg.pair===gait.pair&&Math.hypot(leg.x-leg.restX,leg.z-leg.restZ)>.78)){
-    gait.stepping=true;gait.elapsed=0;
-    for(const leg of gait.legs){
-      if(leg.pair!==gait.pair)continue;
-      leg.fromX=leg.x;leg.fromZ=leg.z;leg.toX=leg.restX+vx*.22;leg.toZ=leg.restZ+vz*.22;
+  if(gait.untilStep>0||swings>=(gait.legs.length===4?1:2))return;
+  // A foot can only take a new step once its world-space contact has fallen behind its stance.
+  for(let i=0;i<gait.order.length;i++){
+    const orderIndex=(gait.next+i)%gait.order.length,leg=gait.legs[gait.order[orderIndex]];
+    if(leg.step||leg.landed||Math.hypot(leg.restX-leg.x,leg.restZ-leg.z)<scale*.125)continue;
+    const lead=gait.motion.step*.72;
+    leg.step={x:leg.x,z:leg.z,tx:leg.restX+vx*lead,tz:leg.restZ+vz*lead,yaw:leg.yaw,turn:turnDelta(leg.yaw,yaw),age:0};
+    gait.next=(orderIndex+1)%gait.order.length;gait.untilStep=gait.motion.gap;break;
+  }
+}
+function solveBossKnee(leg){
+  const ray=bossLink.subVectors(leg.paw.position,leg.hip),distance=Math.max(.001,ray.length());
+  ray.multiplyScalar(1/distance);
+  const reach=clamp(distance,Math.abs(leg.upper-leg.lower)+.001,leg.upper+leg.lower-.001);
+  const along=(leg.upper**2-leg.lower**2+reach**2)/(2*reach);
+  const bend=Math.sqrt(Math.max(0,leg.upper**2-along**2));
+  const plane=bossBend.copy(leg.pole).addScaledVector(ray,-leg.pole.dot(ray)).normalize();
+  leg.knee.copy(leg.hip).addScaledVector(ray,along*(distance/reach)).addScaledVector(plane,bend);
+}
+function animateBossParts(e,blend,wind,hit,stride){
+  for(const {mode,side,node} of e.parts){
+    let pitch=0,yaw=0,roll=0;
+    if(mode==='head'){
+      pitch=-e.body.rotation.z*.62+wind*.14-hit*.09-stride*.044;
+      yaw=-e.gait.turn*.31;
+    }else if(mode==='jaw')pitch=-.036-wind*.44-hit*.056;
+    else if(mode==='tail'){
+      yaw=stride*.14-e.gait.turn*.24+(e.beast.kind==='armor'?e.siege.lane*(wind*.42-hit*.30):0);
+      pitch=wind*.08-hit*.14;
+    }else if(mode==='claw'){
+      yaw=side*(wind*.39-hit*.34);
+      pitch=wind*.48-hit*.32+side*stride*.061;
+    }else if(mode==='mantle'){
+      roll=side*(wind*.39-hit*.13+stride*.095);
+      pitch=wind*.11-hit*.18;
+    }else if(mode==='crown'){
+      roll=-side*(wind*.25-hit*.09+stride*.052);
+      pitch=wind*.13-hit*.10;
     }
+    node.rotation.x+=(roll-node.rotation.x)*blend;
+    node.rotation.y+=(yaw-node.rotation.y)*blend;
+    node.rotation.z+=(pitch-node.rotation.z)*blend;
   }
-  const phase=gait.stepping?Math.min(1,(gait.elapsed+=dt)/.36):0;
-  const eased=phase*phase*(3-2*phase),lift=Math.sin(phase*Math.PI);
-  e.body.position.y=.035*lift;
+}
+function animateBossGait(e,dt){
+  advanceBossFeet(e,dt);
+  const gait=e.gait,motion=gait.motion,scale=e.mesh.scale.x,yaw=e.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+  let support=0,planted=0,landed=false;
   for(const leg of gait.legs){
-    const swing=gait.stepping&&leg.pair===gait.pair;
-    if(swing){leg.x=leg.fromX+(leg.toX-leg.fromX)*eased;leg.z=leg.fromZ+(leg.toZ-leg.fromZ)*eased;}
-    const dx=(leg.x-e.x)/scale,dz=(leg.z-e.z)/scale;
-    leg.paw.position.set(c*dx-s*dz,.11*leg.paw.scale.y+(swing ? .23*lift : 0),s*dx+c*dz);
-    const {hip,knee,paw}=leg;
-    knee.copy(hip).lerp(paw.position,.47);
-    knee.x+=leg.stanceX>0 ? .17 : -.18;knee.z+=leg.side*gait.stance.spread;knee.y+=gait.stance.rise;
-    placeBossLink(leg.thigh,hip,knee);placeBossLink(leg.shin,knee,paw.position);
-    if(swing&&phase===1)burst(leg.x,.15,leg.z,5,0x738595,2.9,.75,.35,1);
+    const dx=(leg.x-e.x)/scale,dz=(leg.z-e.z)/scale,x=c*dx-s*dz,z=s*dx+c*dz;
+    const t=leg.phase,lift=Math.sin(t*Math.PI)**1.15;
+    leg.paw.position.set(x,.11*leg.paw.scale.y+motion.lift*lift,z);
+    leg.paw.rotation.y=turnDelta(yaw,leg.yaw);
+    leg.paw.rotation.z=lift*(.16-.31*t);
+    if(!leg.step){support+=z;planted++;}
+    if(leg.landed){landed=true;burst(leg.x,.15,leg.z,5,0x738595,2.9,.75,.35,1);}
   }
-  if(phase===1){gait.stepping=false;gait.pair=1-gait.pair;if(inRange(e.x,e.z,28))sfx('stomp');}
+  if(landed){gait.impact=1;if(inRange(e.x,e.z,28))sfx('stomp');}
+  gait.impact*=Math.exp(-dt*10);
+  const travel=Math.min(1,Math.hypot(gait.travelX,gait.travelZ)/e.spd);
+  const stride=Math.sin(gait.distance*.93)*travel,blend=1-Math.exp(-dt*10);
+  const wind=e.siege.warning?clamp(1-e.siege.attackIn/KAIJU_WINDUP,0,1)**1.25:0;
+  const hit=clamp(e.siege.recover/motion.recover,0,1)**2;
+  const weight=clamp(support/Math.max(1,planted),-.31,.31);
+  gait.weight+=(weight-gait.weight)*blend;
+  const body=e.body,breath=Math.sin(G.time*1.85+e.ph)*.018;
+  body.position.y=breath+.025*Math.abs(stride)-.046*gait.impact-motion.sink*wind-.074*hit;
+  body.position.x=-.13*wind+.12*hit;
+  body.position.z=gait.weight*.25;
+  body.rotation.x=gait.weight*-.28+stride*.04;
+  const pitch=motion.windPitch*wind+motion.hitPitch*hit+stride*.035;
+  body.rotation.z+=(pitch-body.rotation.z)*(1-Math.exp(-dt*(hit>0?16:7)));
+  animateBossParts(e,blend,wind,hit,stride);
+  for(const leg of gait.legs){
+    leg.hip.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
+    solveBossKnee(leg);
+    placeBossLink(leg.thigh,leg.hip,leg.knee);placeBossLink(leg.shin,leg.knee,leg.paw.position);
+  }
 }
 const EG={
   grunt:soldier({uni:0xa89060,dark:0x6a5634,helm:0x5e6e3a,skin:0xe0a878}),
@@ -887,14 +996,38 @@ const durabilityBonus=w=>1.15+0.025*Math.min(w-1,4);
 const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
 const dmgScale=w=>1.10+0.085*(w-1);
 
+function attachKaijuParts(body,model,material,emitter){
+  const parts=[];
+  for(const part of model.parts){
+    const node=new THREE.Group();
+    const head=part.mode==='jaw'?parts.find(p=>p.mode==='head'):null;
+    node.position.set(...part.pivot);if(head)node.position.sub(head.node.position);
+    node.add(new THREE.Mesh(part.body,material));
+    if(part.glow)node.add(new THREE.Mesh(part.glow,emitter));
+    (head?.node??body).add(node);
+    parts.push({mode:part.mode,pivot:part.pivot,side:part.side,node});
+  }
+  return parts;
+}
+function kaijuMuzzle(e){
+  const head=e.parts.find(part=>part.mode==='head');
+  if(head){
+    const [x,y,z]=head.pivot;
+    const maw=e.beast.kind==='maw';
+    return head.node.localToWorld(bossMouth.set((maw?1.7:1.44)-x,(maw ? .89 : 1.28)-y,-z));
+  }
+  return e.body.localToWorld(bossMouth.set(1.04,1.24,0));
+}
 function spawnEnemy(type,x,z,elite=false){
   const T=ET[type],w=G.wave,beast=type==='boss'?KAIJU[w-1]:null;
   const baseEm=elite?0x664400:0x161616;
   const surface={vertexColors:true,emissive:baseEm};
   const mat=beast?new THREE.MeshStandardMaterial({...surface,metalness:.08,roughness:.72}):new THREE.MeshLambertMaterial(surface);
   const g=new THREE.Group(),eg=beast?kaijuGeometry(beast):EG[type];
-  const body=new THREE.Mesh(eg.body,mat),glow=new THREE.Mesh(eg.glow,beast?glowMat(beast.eye):eg.glowMat);
-  g.add(body);(beast?body:g).add(glow);
+  const body=new THREE.Mesh(eg.body,mat),emitter=beast?glowMat(beast.eye):eg.glowMat;
+  g.add(body);
+  if(eg.glow)(beast?body:g).add(new THREE.Mesh(eg.glow,emitter));
+  const parts=beast?attachKaijuParts(body,eg,mat,emitter):null;
   let legs=null;if(eg.leg){legs=[];for(const s of [1,-1]){const l=new THREE.Mesh(eg.leg,mat);l.position.set(0,0.9,eg.legZ*s);g.add(l);legs.push(l);}}
   const sc=(beast?.scale??T.sc)*(elite?1.3:1);
   if(elite){const r=new THREE.Mesh(ringGeo,ownGlow(0xffcc30,0.9));r.scale.set(1.6,1,1.6);r.position.y=0.1;g.add(r);mat.emissive.setHex(0x553300);}
@@ -902,7 +1035,7 @@ function spawnEnemy(type,x,z,elite=false){
   g.scale.setScalar(sc);g.position.set(x,0,z);scene.add(g);
   const baseHp=type==='boss'?T.hp:T.hp*hpScale(w)*(elite?4:1);
   const hp=Math.round(baseHp*durabilityBonus(w));
-  const e={type,armor:(beast?.armor??T.armor)+(elite?8:0),crit:T.crit,critDamage:T.critDamage,mesh:g,mat,baseEm,body,legs,gait,beast,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:(beast?.speed??T.spd)*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
+  const e={type,armor:(beast?.armor??T.armor)+(elite?8:0),crit:T.crit,critDamage:T.critDamage,mesh:g,mat,baseEm,body,legs,gait,parts,beast,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:(beast?.speed??T.spd)*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
     r:(beast?.radius??T.r)*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),ph:rnd(0,TAU),elite,boss:!!beast,ranged:!!T.ranged,dead:false,atk:0};
   enemies.push(e);
   return e;
@@ -1495,7 +1628,7 @@ function siegeBeam(x1,y1,z1,x2,y2,z2,color,width,life){
 function beginSiege(){
   const boss=spawnEnemy('boss',0,-15);
   boss.mesh.rotation.y=-Math.PI/2;
-  const siege={boss,charge:0,required:122+G.wave*7,integrity:100,attackIn:boss.beast.cycle*.75,warning:false,lane:1,marks:[]};
+  const siege={boss,charge:0,required:122+G.wave*7,integrity:100,attackIn:boss.beast.cycle*.75,recover:0,warning:false,lane:1,marks:[]};
   G.siege=boss.siege=siege;
   cityRelay.visible=true;
 }
@@ -1510,19 +1643,18 @@ function warnKaijuAttack(siege){
     const dx=x-boss.x,dz=z-boss.z,length=Math.hypot(dx,dz)||1;
     for(const side of [-1,1]){
       const ox=-dz/length*2.35*side,oz=dx/length*2.35*side;
-      siegeBeam(boss.x+ox,.16,boss.z+oz,x+ox,.16,z+oz,attack,.24,1.35);
+      siegeBeam(boss.x+ox,.16,boss.z+oz,x+ox,.16,z+oz,attack,.24,KAIJU_WINDUP);
     }
   }
-  fxRing(x,z,5.6,1.4,1.35,attack,.16,.95);
+  fxRing(x,z,5.6,1.4,KAIJU_WINDUP,attack,.16,.95);
   for(const mark of siege.marks){
-    fxDisc(mark.x,mark.z,mark.r,1.35,attack,.20);
-    fxRing(mark.x,mark.z,mark.r,.55,1.35,attack,.21,.88);
+    fxDisc(mark.x,mark.z,mark.r,KAIJU_WINDUP,attack,.20);
+    fxRing(mark.x,mark.z,mark.r,.55,KAIJU_WINDUP,attack,.21,.88);
   }
 }
 function landKaijuAttack(siege){
-  const {boss,lane,marks}=siege,{attack,kind,scale}=boss.beast,{x,z}=CITY_RELAY;
-  const dx=x-boss.x,dz=z-boss.z,range=Math.hypot(dx,dz)||1;
-  const mouthX=boss.x+dx/range*scale*.93,mouthZ=boss.z+dz/range*scale*.93;
+  const {boss,lane,marks}=siege,{attack,kind}=boss.beast,{x,z}=CITY_RELAY;
+  const mouth=kaijuMuzzle(boss);
   let lineHit=false;
   if(kind==='armor'){
     fxRing(boss.x,boss.z,1,12,.64,attack,.2,.95);
@@ -1532,14 +1664,14 @@ function landKaijuAttack(siege){
     const shots=16,heading=Math.atan2(P.z-boss.z,P.x-boss.x);
     for(let i=1;i<shots;i++)enemyShot(boss,heading+i*TAU/shots+lane*.12,9,boss.dmg*.42,attack);
     fxRing(boss.x,boss.z,1,10,.73,attack,.25);
-    fxBolt(mouthX,scale*1.42,mouthZ,x,1.8,z,attack,.69,16,1.27);
+    fxBolt(mouth.x,mouth.y,mouth.z,x,1.8,z,attack,.69,16,1.27);
   }else if(kind==='maw'){
-    siegeBeam(mouthX,scale*.86,mouthZ,x,1.9,z,attack,1.5,.52);
+    siegeBeam(mouth.x,mouth.y,mouth.z,x,1.9,z,attack,1.5,.52);
     const line=siege.line,ex=x-line.x,ez=z-line.z;
     const t=((P.x-line.x)*ex+(P.z-line.z)*ez)/(ex*ex+ez*ez||1);
     lineHit=t>=0&&t<=1&&Math.hypot(P.x-line.x-ex*t,P.z-line.z-ez*t)<2.35;
   }else{
-    siegeBeam(mouthX,scale*1.17,mouthZ,x,1.9,z,attack,kind==='horn'?1.4:.9,.42);
+    siegeBeam(mouth.x,mouth.y,mouth.z,x,1.9,z,attack,kind==='horn'?1.4:.9,.42);
   }
   for(const mark of marks){
     fxRing(mark.x,mark.z,.6,mark.r,.42,attack,.22);
@@ -1552,12 +1684,13 @@ function updateSiege(dt){
   const s=G.siege;
   if(!s||s.boss.dead)return;
   s.attackIn-=dt;
-  if(!s.warning&&s.attackIn<=1.35){
+  s.recover=Math.max(0,s.recover-dt);
+  if(!s.warning&&s.attackIn<=KAIJU_WINDUP){
     s.warning=true;sfx('warning');warnKaijuAttack(s);
   }
   if(s.attackIn>0)return;
   const boss=s.boss,playerHit=landKaijuAttack(s);
-  s.warning=false;s.attackIn=boss.beast.cycle;s.lane=-s.lane;
+  s.warning=false;s.attackIn=boss.beast.cycle;s.recover=KAIJU_MOTION[boss.beast.kind].recover;s.lane=-s.lane;
   s.integrity=Math.max(0,s.integrity-Math.min(36,20+G.wave*2));
   G.shake=Math.max(.8,G.shake);
   if(s.integrity===0){gameOver('도시 방벽이 무너졌습니다');return;}
@@ -1669,6 +1802,29 @@ function updatePlayer(dt){
   const rs=1.4*P.area*(1+0.05*Math.sin(G.time*3));marker.scale.set(rs,rs,1);
   pLight.intensity+=(BASE_PLAYER_LIGHT-pLight.intensity)*Math.min(1,dt*6);
 }
+function driveBoss(e,speed,dt){
+  const s=e.siege,{kind}=e.beast,gait=e.gait;
+  const holdsPose=s.recover>gait.motion.recover*.58||(s.warning&&(kind==='armor'||kind==='maw'||s.attackIn<.43));
+  const flank=kind==='crab'?7.6:kind==='mantle'?6.1:4.8;
+  const goalX=CITY_RELAY.x+s.lane*(s.warning?flank*.61:flank);
+  const goalZ=CITY_RELAY.z-(s.warning?15.8:20.5);
+  const x=goalX-e.x,z=goalZ-e.z,dist=Math.max(1.15,Math.hypot(x,z));
+  const pace=holdsPose?0:speed*(s.warning?1.16:1);
+  const blend=1-Math.exp(-dt*(holdsPose?6:3.5));
+  gait.travelX+=(x/dist*pace-gait.travelX)*blend;
+  gait.travelZ+=(z/dist*pace-gait.travelZ)*blend;
+}
+function aimBossBody(e,dt){
+  const gait=e.gait,dx=CITY_RELAY.x-e.x,dz=CITY_RELAY.z-e.z,dist=Math.hypot(dx,dz)||1;
+  const forward=(dx*gait.travelX+dz*gait.travelZ)/dist;
+  const sideways=(dx*gait.travelZ-dz*gait.travelX)/dist;
+  const alignment=e.siege.warning||e.siege.recover>0 ? .13 : .82;
+  const yaw=-Math.atan2(dz,dx)-Math.atan2(sideways,Math.max(.72,forward+.85))*alignment;
+  const error=turnDelta(e.mesh.rotation.y,yaw);
+  const step=clamp(error,-dt*1.55,dt*1.55);
+  e.mesh.rotation.y+=step;
+  gait.turn+=(clamp(error,-.65,.65)-gait.turn)*(1-Math.exp(-dt*5));
+}
 function updateEnemies(dt){
   const n=enemies.length;
   for(let i=0;i<n;i++){
@@ -1682,14 +1838,9 @@ function updateEnemies(dt){
       e.t1-=dt;if(e.t1<=0&&d<28){e.t1=rnd(2,2.8);enemyShot(e,Math.atan2(dz,dx),13,e.dmg);}
     }
     if(e.boss){
-      const s=e.siege;
-      const {kind,attack}=e.beast,holding=s.warning&&(kind==='armor'||kind==='maw');
-      const flank=kind==='crab'?7.6:kind==='mantle'?6.1:4.8;
-      const goalX=CITY_RELAY.x+s.lane*(s.warning?flank*.61:flank);
-      const goalZ=CITY_RELAY.z-(s.warning?15.8:20.5);
-      const gx=goalX-e.x,gz=goalZ-e.z,distance=Math.max(.9,Math.hypot(gx,gz));
-      mx=holding?0:gx/distance;mz=holding?0:gz/distance;
-      if(s.warning)sp*=1.24;
+      const s=e.siege,{kind,attack}=e.beast;
+      driveBoss(e,sp,dt);
+      mx=e.gait.travelX;mz=e.gait.travelZ;sp=1;
       e.t1-=dt;
       if(e.t1<=0&&d<32&&!s.warning){
         e.t1=3.4;
@@ -1715,9 +1866,8 @@ function updateEnemies(dt){
     else if(e.type==='assassin'){e.body.rotation.x=Math.sin(e.walk*2)*0.12;bob=Math.abs(Math.sin(e.walk*2))*0.12;}
     else if(!e.boss){const p=1+Math.sin(G.time*3+e.ph)*0.04;e.body.scale.set(p,1/p,p);}
     e.mesh.position.set(e.x,bob,e.z);
-    const facing=e.boss?CITY_RELAY:P;
-    e.mesh.rotation.y=-Math.atan2(facing.z-e.z,facing.x-e.x);
-    if(e.gait)animateBossGait(e,dt);
+    if(e.gait){aimBossBody(e,dt);animateBossGait(e,dt);}
+    else e.mesh.rotation.y=-Math.atan2(P.z-e.z,P.x-e.x);
     e.flash=Math.max(0,e.flash-dt);
     if(e.boss&&(e.siege.warning||e.flash>0))e.mat.emissive.setHex(e.beast.attack).multiplyScalar(e.siege.warning ? .13 : .06);
     else e.mat.emissive.setHex(e.flash>0?0xffffff:e.baseEm);}

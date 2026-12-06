@@ -136,25 +136,48 @@ test('support weapons are offered in the first supply and use different targetin
 
 test('siege hits charge the finisher and a full, in-range strike ends the siege',()=>{
   const P={x:0,z:0,dmg:1,crit:0},boss={x:0,z:-15,hp:1400,armor:0,dmg:18,beast:{kind:'horn',scale:5.8,attack:0xff6143,cycle:5.6}};
-  const siege={boss,required:120,charge:0,integrity:100,attackIn:2,warning:false,lane:1};boss.siege=siege;
+  const siege={boss,required:120,charge:0,integrity:100,attackIn:2,recover:0,warning:false,lane:1};boss.siege=siege;
   let inReach=true,cleared=0,defeatReason;
   const ctx=vm.createContext({
     state:'play',P,G:{siege,wave:1,shake:0},CITY_RELAY:{x:0,z:9},pg:{rotation:{}},
-    inRange:()=>inReach,sfx(){},fxRing(){},fxBolt(){},fxPillar(){},siegeBeam(){},burst(){},damagePlayer(){},
+    inRange:()=>inReach,sfx(){},fxRing(){},fxBolt(){},fxPillar(){},siegeBeam(){},burst(){},damagePlayer(){},kaijuMuzzle:()=>({x:0,y:6,z:-13}),
     kill:(e,silent,source)=>{assert.equal(source,'strike');e.dead=true;},clearWave:()=>cleared++,
     gameOver:reason=>{defeatReason=reason;},
   });
-  vm.runInContext(section('function resolveHit(','function kill(')+section('function warnKaijuAttack(','function startWave('),ctx);
+  vm.runInContext(section('function resolveHit(','function kill(')+section('const KAIJU_WINDUP=','const BOSS_STANCES=')+
+    section('function warnKaijuAttack(','function startWave('),ctx);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,20);assert.equal(boss.hp,1400);
   ctx.updateSiege(.8);assert.equal(siege.warning,true);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,60);
   ctx.fireStrike();assert.equal(cleared,0);
-  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);assert.equal(siege.lane,-1);
+  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);assert.equal(siege.lane,-1);assert.ok(siege.recover>0);
   ctx.hurt(boss,'sword',80);assert.equal(siege.charge,120);
   inReach=false;ctx.fireStrike();assert.equal(cleared,0);
   inReach=true;ctx.fireStrike();ctx.fireStrike();assert.equal(boss.hp,0);assert.equal(cleared,1);
   boss.dead=false;siege.integrity=22;siege.attackIn=.1;
   ctx.updateSiege(.2);assert.equal(siege.integrity,0);assert.match(defeatReason,/도시 방벽/);
+});
+
+test('heavy monsters keep planted feet fixed and transfer weight one footstep at a time',()=>{
+  const legs=[{stanceX:.9,stanceZ:-1},{stanceX:.9,stanceZ:1},{stanceX:-1,stanceZ:-1},{stanceX:-1,stanceZ:1}];
+  const gait={legs,order:[2,0,3,1],motion:{step:.37,gap:.14},next:0,untilStep:0,distance:0};
+  const monster={x:0,z:0,gait,mesh:{scale:{x:6},rotation:{y:Math.PI-.06}}};
+  const ctx=vm.createContext({});vm.runInContext(section('function turnDelta(','function solveBossKnee('),ctx);
+  ctx.advanceBossFeet(monster,0);
+  const landings=new Set();
+  for(let i=0;i<54;i++){
+    const previous=legs.map(leg=>({x:leg.x,z:leg.z,airborne:!!leg.step}));
+    monster.x+=.11;monster.z+=.07;
+    if(i===8)monster.mesh.rotation.y=-Math.PI+.06;
+    ctx.advanceBossFeet(monster,.05);
+    assert.ok(legs.filter(leg=>leg.step).length<=1);
+    for(const [j,leg] of legs.entries()){
+      if(!previous[j].airborne){assert.equal(leg.x,previous[j].x);assert.equal(leg.z,previous[j].z);}
+      if(leg.landed)landings.add(j);
+      if(leg.step)assert.ok(Math.abs(leg.step.turn)<=.12+1e-9);
+    }
+  }
+  assert.equal(landings.size,4);
 });
 
 test('the siege campaign starts a distinct monster on every wave and ends in victory',()=>{
