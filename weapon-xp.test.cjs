@@ -63,3 +63,34 @@ test('both laser lanes keep their muzzle origin and share a parallel firing dire
   assert.equal(left.flare.visible,true);
   assert.equal(right.flare.visible,false);
 });
+
+test('laser armor penetration improves hits against armored targets',()=>{
+  const P={dmg:1,crit:0},ctx=vm.createContext({P,floatText(){},sfx(){}});
+  vm.runInContext(section('function resolveHit(','function kill('),ctx);
+  const enemy=armor=>({armor,hp:100,mesh:{scale:{y:1}}});
+  const light=enemy(0),lightLaser=enemy(0),heavy=enemy(24),heavyLaser=enemy(24);
+  ctx.hurt(light,'sword',20);ctx.hurt(lightLaser,'laser',20);
+  ctx.hurt(heavy,'sword',20);ctx.hurt(heavyLaser,'laser',20);
+  assert.equal(light.hp,lightLaser.hp);
+  assert.ok(heavyLaser.hp<heavy.hp);
+});
+
+test('EMP clears nearby hostile shots and cannot fire twice during recharge',()=>{
+  const shot=x=>({x,z:0,m:{position:{y:1.4}}});
+  const near=shot(10),far=shot(10.1),scout={x:2,z:0},boss={x:4,z:0,boss:true},outside={x:11,z:0};
+  const removed=[],hit=[],button={lastElementChild:{textContent:'준비 · Space'},setAttribute(k,v){this[k]=v;}};
+  const ctx=vm.createContext({
+    state:'pause',P:{x:0,z:0,empCooldown:0},G:{wave:3,shake:0},ebul:[near,far],enemies:[scout,boss,outside],
+    inRange:(x,z,r)=>x*x+z*z<=r*r,targetable:(e,r)=>!e.dead&&e.x*e.x+e.z*e.z<=r*r,
+    $:()=>button,scene:{remove:m=>removed.push(m)},hurt:(e,source)=>hit.push([e,source]),
+    sfx(){},fxRing(){},fxDisc(){},burst(){},
+  });
+  vm.runInContext(section('const EMP_RADIUS=','function laserHits('),ctx);
+  ctx.fireEmp();assert.equal(ctx.P.empCooldown,0);assert.equal(removed.length,0);
+  ctx.state='play';ctx.fireEmp();ctx.fireEmp();
+  assert.deepEqual(removed,[near.m]);assert.equal(ctx.ebul.length,1);assert.equal(ctx.ebul[0],far);
+  assert.deepEqual(hit,[[scout,'emp'],[boss,'emp']]);assert.ok(scout.empSlow>boss.empSlow);
+  assert.equal(outside.empSlow,undefined);
+  assert.equal(ctx.P.empCooldown,16);assert.equal(button['aria-disabled'],'true');
+  ctx.P.empCooldown=0;ctx.syncEmpButton();assert.equal(button['aria-disabled'],'false');
+});
