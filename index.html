@@ -339,16 +339,30 @@ const ringGeo=new THREE.RingGeometry(0.9,1,64);ringGeo.rotateX(-Math.PI/2);
 const discGeo=new THREE.CircleGeometry(1,40);discGeo.rotateX(-Math.PI/2);
 const gBlade=new THREE.ConeGeometry(0.22,2.6,4);gBlade.rotateZ(-Math.PI/2);
 // Paint each palette once. The dark rim uses normal alpha so it remains visible over bloom.
-const gBullet=new THREE.PlaneGeometry(1.55,0.8);gBullet.rotateX(-Math.PI/2);
+const gBullet=new THREE.PlaneGeometry(2.15,0.94);gBullet.rotateX(-Math.PI/2);gBullet.translate(-.46,0,0);
 const shotPaint=new Map();
 function shotMaterial(color,hostile=false){
   const key=color+(hostile?0x1000000:0);if(shotPaint.has(key))return shotPaint.get(key);
-  const c=document.createElement('canvas');c.width=96;c.height=64;const g=c.getContext('2d');
+  const c=document.createElement('canvas');c.width=hostile?96:160;c.height=64;const g=c.getContext('2d');
   const tint='#'+color.toString(16).padStart(6,'0');
-  const fill=g.createLinearGradient(4,32,88,32);fill.addColorStop(0,hostile?'#480960':'#27246f');fill.addColorStop(.58,tint);fill.addColorStop(1,'#fff7ed');
-  g.beginPath();g.moveTo(5,32);g.quadraticCurveTo(43,29,58,9);g.bezierCurveTo(94,1,103,53,64,55);g.quadraticCurveTo(39,36,5,32);g.closePath();
-  g.fillStyle=fill;g.fill();g.lineWidth=4;g.strokeStyle=hostile?'#450746':'#332259';g.stroke();
-  g.beginPath();g.ellipse(70,30,13,8,-.28,0,TAU);g.fillStyle='#fff9ed';g.fill();
+  if(hostile){
+    const fill=g.createLinearGradient(4,32,88,32);
+    fill.addColorStop(0,'#480960');fill.addColorStop(.58,tint);fill.addColorStop(1,'#fff7ed');
+    g.beginPath();g.moveTo(5,32);g.quadraticCurveTo(43,29,58,9);g.bezierCurveTo(94,1,103,53,64,55);g.quadraticCurveTo(39,36,5,32);g.closePath();
+    g.fillStyle=fill;g.fill();g.lineWidth=4;g.strokeStyle='#450746';g.stroke();
+    g.beginPath();g.ellipse(70,30,13,8,-.28,0,TAU);g.fillStyle='#fff9ed';g.fill();
+  }else{
+    const tail=g.createLinearGradient(0,32,132,32);
+    tail.addColorStop(0,'transparent');tail.addColorStop(.55,tint+'60');tail.addColorStop(1,tint);
+    g.fillStyle=tail;g.beginPath();g.moveTo(0,32);g.lineTo(115,19);g.lineTo(132,32);g.lineTo(115,45);g.closePath();g.fill();
+    const jacket=g.createLinearGradient(0,18,0,46);
+    jacket.addColorStop(0,'#f9f8e9');jacket.addColorStop(.3,tint);jacket.addColorStop(.68,'#604652');jacket.addColorStop(1,'#20283d');
+    g.fillStyle=jacket;g.strokeStyle='#151f32';g.lineWidth=3;
+    g.beginPath();g.moveTo(86,18);g.lineTo(128,18);g.lineTo(155,32);g.lineTo(128,46);g.lineTo(86,46);g.closePath();g.fill();g.stroke();
+    g.fillStyle='#fff0c8';g.fillRect(94,21,6,22);g.fillRect(106,21,3,22);
+    g.fillStyle='#fffbee';g.beginPath();g.moveTo(118,28);g.lineTo(135,26);g.lineTo(151,32);g.lineTo(118,34);g.closePath();g.fill();
+    g.fillStyle=tint;g.fillRect(42,24,27,2);g.fillRect(57,39,19,2);g.fillRect(24,32,34,2);
+  }
   const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
   const mat=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,side:THREE.DoubleSide});shotPaint.set(key,mat);return mat;
 }
@@ -443,7 +457,7 @@ const MUZZLE_REACH=2.3;
     box(.018,.11,.14,glass,barrelEnd+.01,MUZZLE_HEIGHT,0,gun);
     const flash=add(new THREE.OctahedronGeometry(.22),glowMat(0xffd040),barrelEnd,MUZZLE_HEIGHT,0,gun);
     flash.visible=false;
-    return {gun,flash,muzzle:new THREE.Vector3(),beamOrigin:new THREE.Vector3()};
+    return {gun,flash,muzzle:new THREE.Vector3()};
   });
   Object.assign(pg.userData,{legs,torso,cannons});pg.scale.setScalar(MECH_SCALE);
 
@@ -646,42 +660,36 @@ function nearestList(k,maxD=40,radius=BASE_REACH){
   arr.sort((a,b)=>a[0]-b[0]);return arr.slice(0,k).map(a=>a[1]);
 }
 const cdOf=(base,lv,k=0.93)=>base*P.cd*Math.pow(k,lv-1);
-// Reuse the beam meshes; visual tracking runs every frame, damage only on firing ticks.
+// Both beams use shared geometry and are positioned at their own muzzles.
 const beam=new THREE.Group(),beamShape=new THREE.CylinderGeometry(1,1,1,8);
 beamShape.rotateZ(Math.PI/2);beamShape.translate(0.5,0,0);
-const sheath=new THREE.Mesh(beamShape,ownGlow(0x33cfff,0.48)),core=new THREE.Mesh(beamShape,glowMat(0xdbffff));
-const filaments=[-1,1].map(()=>new THREE.Mesh(beamShape,glowMat(0x829aff)));
-const flare=new THREE.Mesh(new THREE.OctahedronGeometry(1),glowMat(0xacffff));
-// Reuse the halo and traveling wave fronts rather than spawning a mesh per laser tick.
-const corona=new THREE.Mesh(beamShape,ownGlow(0x216aff,.26));
+const sheathMat=ownGlow(0x33cfff,.48),coreMat=glowMat(0xdbffff),haloMat=ownGlow(0x216aff,.22);
+const flareGeo=new THREE.OctahedronGeometry(1),flareMat=glowMat(0xacffff);
 const waveGeo=new THREE.TorusGeometry(1,.12,5,20);waveGeo.rotateY(Math.PI/2);
-const waveMat=ownGlow(0x64edff,.82),waveFronts=Array.from({length:4},()=>new THREE.Mesh(waveGeo,waveMat));
-const crownGeo=new THREE.BufferGeometry(),rays=[];
-for(let i=0;i<12;i++){const a=i*TAU/12,r=i%2?1.4:2.1;rays.push(.48*Math.cos(a),0,.48*Math.sin(a),r*Math.cos(a),0,r*Math.sin(a));}
-crownGeo.setAttribute('position',new THREE.Float32BufferAttribute(rays,3));
-const impactCrown=new THREE.LineSegments(crownGeo,new THREE.LineBasicMaterial({color:0xffe6a4}));
-beam.add(sheath,core,...filaments,flare,corona,...waveFronts,impactCrown);beam.visible=false;scene.add(beam);
+const waveMat=ownGlow(0x64edff,.82);
+const laserBeams=Array.from({length:2},()=>{
+  const group=new THREE.Group();
+  const sheath=new THREE.Mesh(beamShape,sheathMat),core=new THREE.Mesh(beamShape,coreMat);
+  const halo=new THREE.Mesh(beamShape,haloMat),flare=new THREE.Mesh(flareGeo,flareMat);
+  const waveFronts=Array.from({length:3},()=>new THREE.Mesh(waveGeo,waveMat));
+  group.add(sheath,core,halo,flare,...waveFronts);beam.add(group);
+  return {group,sheath,core,halo,flare,waveFronts};
+});
+beam.visible=false;scene.add(beam);
 function laserWidth(lv,area){return (0.34+0.12*(lv-1))*area;}
-function drawFocus(length,width,age,contact,cannons){
-  const open=(1-Math.min(1,age/0.32))**2;
+function drawLaser(lane,muzzle,dx,dz,length,width,age,contact){
+  const {group,sheath,core,halo,flare,waveFronts}=lane;
+  group.position.copy(muzzle);faceDir(group,dx,dz);group.visible=length>0;
   const pulse=1+0.08*Math.sin(G.time*34);
-  const join=Math.min(length,(1.25+width)*(1+open));
-  for(const [i,{beamOrigin}] of cannons.entries()){
-    const {x,y,z}=beamOrigin,m=filaments[i],dx=join-x;
-    m.position.copy(beamOrigin);
-    m.rotation.set(0,Math.atan2(z,dx),Math.atan2(-y,Math.hypot(dx,z)),'YXZ');
-    m.scale.set(Math.hypot(dx,y,z),width*.18,width*.18);
-  }
-  const start=join;
-  for(const [mesh,r] of [[sheath,width*pulse],[core,width*.5]]){mesh.position.x=start;mesh.scale.set(length-start,r,r);}
-  const span=length-start;
-  corona.position.x=start;corona.scale.set(span,width*1.85*pulse,width*1.85*pulse);
+  sheath.scale.set(length,width*pulse,width*pulse);
+  core.scale.set(length,width*.46,width*.46);
+  halo.scale.set(length,width*1.42*pulse,width*1.42*pulse);
   for(let i=0;i<waveFronts.length;i++){
     const t=(age*1.65+i/waveFronts.length)%1,m=waveFronts[i],r=width*(1+.3*t);
-    m.visible=span>2*width;m.position.x=start+span*t;m.scale.set(width*.45,r,r);
+    m.visible=length>2*width;m.position.x=length*t;m.scale.set(width*.45,r,r);
   }
-  impactCrown.visible=contact;impactCrown.position.x=length;impactCrown.rotation.y=age*3;impactCrown.scale.setScalar(width*(1.3+.15*Math.sin(age*24)));
-  flare.position.x=length;flare.scale.setScalar(Math.min(length,width*(1.1+.18*Math.sin(G.time*27))));flare.rotation.x=G.time*9;
+  flare.visible=contact;flare.position.x=length;
+  flare.scale.setScalar(width*(1.1+.18*Math.sin(G.time*27)));flare.rotation.x=G.time*9;
 }
 function showFireMode(){
   const btn=$('fireMode');btn.hidden=state!=='play';btn.setAttribute('aria-pressed',String(P.laser));
@@ -704,30 +712,39 @@ function roundExplosion(x,z,primary,damage){
   for(const e of enemies)if(targetable(e)&&e!==primary&&(e.x-x)**2+(e.z-z)**2<16)hurt(e,'sword',damage*0.5);
 }
 const SK={
-  sword:{name:'연발사격',code:'BALLISTIC',icon:'🔫',color:'#ffd23a',desc:'양팔 포신에서 탄막을 쏘거나 두 빔을 집중 레이저로 모은다.',
+  sword:{name:'연발사격',code:'BALLISTIC',icon:'🔫',color:'#ffd23a',desc:'양팔 포신에서 탄막을 쏘거나 두 줄의 평행 레이저를 발사한다.',
     mile:{2:'위력 증가',3:'탄막 2줄 추가 · 레이저 강화',4:'관통 사격',5:'탄막 2줄 추가 · 레이저 강화',7:'탄막 2줄 추가 · 관통 증가',8:'폭발 사격'},
     update(lv,dt){
       const cnt=1+Math.floor((lv-1)/2),period=cdOf(0.14,lv);
       P.t.sword=(P.t.sword??0)-dt;const tick=P.t.sword<=0;
       if(!P.laser&&!tick)return;
       const target=nearestList(1,38)[0],aim=target?Math.atan2(target.z-P.z,target.x-P.x):P.face;
-      const dx=Math.cos(aim),dz=Math.sin(aim),offset=target?Math.min(MUZZLE_REACH,Math.hypot(target.x-P.x,target.z-P.z)):MUZZLE_REACH;
-      const mx=P.x+dx*offset,mz=P.z+dz*offset,my=pg.position.y+MUZZLE_HEIGHT*MECH_SCALE,power=(10+5*(lv-1))*0.14/0.45;
+      const dx=Math.cos(aim),dz=Math.sin(aim),power=(10+5*(lv-1))*0.14/0.45;
       if(target){P.aimA=P.face=aim;P.aimT=0.16;pg.rotation.y=-aim;}
       if(tick){sfx(P.laser?'laser':'shot');P.t.sword+=period;P.slash=0.12;}
       const cannons=pg.userData.cannons;
       for(const {flash,muzzle} of cannons)flash.getWorldPosition(muzzle);
       if(P.laser){
-        beam.visible=true;const width=laserWidth(lv,P.area),reach=circleReach(mx,mz,dx,dz,38),hits=laserHits(mx,mz,dx,dz,width,reach),limit=lv>=7?4:lv>=4?2:1;
-        const length=hits.length>=limit?hits[limit-1].d:reach;
-        beam.position.set(mx,my,mz);faceDir(beam,dx,dz);
-        for(const {flash,muzzle,beamOrigin} of cannons){
-          const x=muzzle.x-mx,z=muzzle.z-mz;
-          beamOrigin.set(x*dx+z*dz,muzzle.y-my,z*dx-x*dz);
+        beam.visible=true;
+        const width=laserWidth(lv,P.area),limit=lv>=7?4:lv>=4?2:1;
+        const damageByEnemy=new Map(),damage=power*cnt*1.15/cannons.length;
+        for(const [i,{flash,muzzle}] of cannons.entries()){
+          const reach=circleReach(muzzle.x,muzzle.z,dx,dz,38);
+          const hits=laserHits(muzzle.x,muzzle.z,dx,dz,width,reach);
+          const stopped=hits.length>=limit,length=stopped?hits[limit-1].d:reach;
+          drawLaser(laserBeams[i],muzzle,dx,dz,length,width,P.focusAge,stopped);
           flash.material=glowMat(0x69eeff);
+          if(tick)for(const {e,d} of hits.slice(0,limit)){
+            damageByEnemy.set(e,(damageByEnemy.get(e)||0)+damage);
+            burst(muzzle.x+dx*d,muzzle.y,muzzle.z+dz*d,2,0x69eeff,5,.8,.18,0);
+          }
         }
-        drawFocus(length,width,P.focusAge,hits.length>=limit,cannons);P.focusAge+=dt;
-        if(tick)for(const {e,d} of hits.slice(0,limit)){if(e.dead)continue;const damage=power*cnt*1.15;hurt(e,'sword',damage);burst(mx+dx*d,my,mz+dz*d,4,0x69eeff,5,0.8,0.18,0);if(lv>=8)roundExplosion(e.x,e.z,e,damage);}
+        for(const [e,total] of damageByEnemy){
+          if(e.dead)continue;
+          hurt(e,'sword',total);
+          if(lv>=8)roundExplosion(e.x,e.z,e,total);
+        }
+        P.focusAge+=dt;
         return;
       }
       const tracer=lv>=8?0xff6040:lv>=4?0x62eaff:lv>=3?0xffa034:0xffe070;
@@ -741,9 +758,7 @@ const SK={
         const m=new THREE.Mesh(gBullet,shotMaterial(i===0?0xffdc53:tracer));
         m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;
         m.position.copy(muzzle);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
-        // The tracer starts at the physical barrel and joins the existing hit path.
-        const leadX=muzzle.x-mx,leadZ=muzzle.z-mz;
-        projs.push({m,tracer,x:mx,z:mz,leadX,leadZ,lead:1,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});
+        projs.push({m,tracer,x:muzzle.x,z:muzzle.z,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt/(2*cnt+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});
       }
     }},
   orbit:{name:'궤도 블레이드',code:'ORBIT',icon:'🌀',color:'#9fb0ff',desc:'회전하는 블레이드가 메카 주변의 적을 벤다.',
@@ -1050,11 +1065,8 @@ function updateProjectiles(dt){
     if(!inRange(p.x,p.z)){p.life=0;continue;}
     const step=circleReach(p.x,p.z,p.vx,p.vz,dt);
     p.x+=p.vx*step;p.z+=p.vz*step;p.life=step<dt?0:p.life-dt;
-    p.lead=Math.max(0,p.lead-step*14);
-    const x=p.x+p.leadX*p.lead,z=p.z+p.leadZ*p.lead;
-    p.m.position.x=x;p.m.position.z=z;
-    spawnP(x,py,z,rnd(-0.6,0.6),rnd(-0.3,0.6),rnd(-0.6,0.6),0.2,p.tracer,1.1,0);
-    spawnP(x-p.vx*0.015,py,z-p.vz*0.015,0,0,0,0.15,0xfff0c0,0.7,0);
+    p.m.position.x=p.x;p.m.position.z=p.z;
+    spawnP(p.x-p.vx*.024,py,p.z-p.vz*.024,0,0,0,.10,p.tracer,.56,0);
     for(const e of enemies){if(!targetable(e)||p.hit.has(e))continue;
       if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
         if(p.boom)roundExplosion(p.x,p.z,e,p.dmg);

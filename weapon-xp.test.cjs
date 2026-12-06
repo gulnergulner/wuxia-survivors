@@ -46,28 +46,20 @@ test('mobile diameter defines a player-centered circle independent of camera and
   P.x+=20;assert.equal(ctx.inRange(7,-4),false);assert.equal(ctx.circleReach(P.x,P.z,1,0,4),4);
   assert.ok(ctx.skillReach('fire',3)>r);assert.equal(ctx.skillReach('sword',8),r);
 });
-test('focus strands start at both arm cannons and converge on the centerline',()=>{
-  const mesh=()=>({
-    position:{copy(v){Object.assign(this,v);}},
-    rotation:{set(x,y,z){Object.assign(this,{x,y,z});}},
-    scale:{set(x,y,z){Object.assign(this,{x,y,z});},setScalar(){}},
-  });
-  const cannons=[{beamOrigin:{x:-.2,y:.08,z:-.87}},{beamOrigin:{x:-.2,y:-.08,z:.87}}];
-  const filaments=[mesh(),mesh()],core=mesh(),impactCrown=mesh(),waveFronts=Array.from({length:4},mesh);
-  const ctx=vm.createContext({G:{time:0},filaments,core,impactCrown,waveFronts,sheath:mesh(),corona:mesh(),flare:mesh()});
+test('both laser lanes keep their muzzle origin and share a parallel firing direction',()=>{
+  const mesh=()=>({position:{copy(v){Object.assign(this,v);}},rotation:{},scale:{set(x,y,z){Object.assign(this,{x,y,z});},setScalar(){}}});
+  const lane=()=>({group:mesh(),sheath:mesh(),core:mesh(),halo:mesh(),flare:mesh(),waveFronts:Array.from({length:3},mesh)});
+  const left=lane(),right=lane(),leftMuzzle={x:5,y:2,z:-1},rightMuzzle={x:5,y:1.8,z:1};
+  const ctx=vm.createContext({G:{time:0},faceDir:(m,x,z)=>{m.rotation.y=-Math.atan2(z,x);}});
   vm.runInContext(section('function laserWidth(','function showFireMode('),ctx);
   for(let lv=2;lv<=8;lv++)assert.ok(ctx.laserWidth(lv,1)>ctx.laserWidth(lv-1,1));
-  ctx.drawFocus(10,1,0,false,cannons);const open=core.position.x;
-  ctx.drawFocus(10,1,.32,false,cannons);
-  assert.ok(core.position.x<open);
-  assert.equal(core.position.x+core.scale.x,10);
-  for(const [i,{position,rotation,scale}] of filaments.entries()){
-    assert.equal(position.z,cannons[i].beamOrigin.z);
-    assert.equal(position.y,cannons[i].beamOrigin.y);
-    assert.ok(Math.abs(position.z-Math.sin(rotation.y)*Math.cos(rotation.z)*scale.x)<1e-9);
-    assert.ok(Math.abs(position.y+Math.sin(rotation.z)*scale.x)<1e-9);
-  }
-  assert.equal(impactCrown.visible,false);const x=waveFronts[0].position.x;
-  ctx.drawFocus(10,1,.4,true,cannons);assert.equal(impactCrown.visible,true);assert.equal(impactCrown.position.x,10);
-  assert.ok(waveFronts[0].position.x>x);
+  ctx.drawLaser(left,leftMuzzle,1,0,4,1,.2,true);
+  ctx.drawLaser(right,rightMuzzle,1,0,10,1,.2,false);
+  assert.equal(left.group.position.z,-1);
+  assert.equal(right.group.position.z,1);
+  assert.equal(left.group.rotation.y,right.group.rotation.y);
+  assert.equal(left.core.scale.x,4);
+  assert.equal(right.core.scale.x,10);
+  assert.equal(left.flare.visible,true);
+  assert.equal(right.flare.visible,false);
 });
