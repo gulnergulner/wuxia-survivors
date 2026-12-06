@@ -103,3 +103,56 @@ test('EMP clears nearby shots, returns up to ten to an enemy, and enforces recha
   ctx.P.empCooldown=0;ctx.syncEmpButton();assert.equal(button['aria-disabled'],'false');
   ctx.returnEmpShot(far);assert.ok(projs.at(-1).vx>0);
 });
+
+test('support weapons are offered in the first supply and use different targeting',()=>{
+  const near={x:6,z:0},left={x:10,z:-5},crowd=[{x:0,z:12},{x:1,z:12},{x:2,z:12}];
+  const P={x:0,z:0,cd:1,area:1,t:{},skills:{sword:1},items:{},hp:100,maxHp:100};
+  const launches=[],drones=[],enemies=[near,left,...crowd];
+  const ctx=vm.createContext({
+    P,G:{time:0,wave:1},enemies,drones,TAU:2*Math.PI,ITEMS:{},sfx(){},
+    launchSupportRound:(...args)=>launches.push(args),
+    buildDrone:()=>({position:{set(x,y,z){Object.assign(this,{x,y,z});}},rotation:{}}),
+    faceDir:(m,x,z)=>{m.rotation.y=-Math.atan2(z,x);},
+    clamp:(x,min,max)=>Math.max(min,Math.min(max,x)),
+  });
+  vm.runInContext(section('const REACH_MULTIPLIER=','const composer=')+
+    section('function nearestList(','// Both beams')+
+    section('function nearestThreat(','function launchSupportRound(')+
+    section('function steerMissile(','const palmGeo=')+
+    section('function buildChoices(','let curChoices='),ctx);
+  const choices=ctx.buildChoices();
+  assert.equal(choices[0].id,'sword');
+  assert.ok(choices.some(c=>['missile','drone','rocket'].includes(c.id)));
+  vm.runInContext('SK.missile.update(3,.016); SK.drone.update(4,.016); SK.rocket.update(1,.016)',ctx);
+  assert.deepEqual(launches.map(s=>s[0]),['missile','missile','drone','drone','rocket']);
+  assert.equal(launches[0][7].target,near);assert.equal(launches[1][7].target,left);
+  assert.equal(drones.length,2);assert.notEqual(launches[2][1],launches[3][1]);
+  assert.equal(launches[4][4],Math.PI/2);assert.equal(launches[4][7].splash,3.2);
+  const missile={x:0,z:0,vx:24,vz:0,turnRate:5,target:crowd[0],m:{rotation:{}}};
+  ctx.steerMissile(missile,.05);
+  assert.ok(missile.vz>0);assert.ok(Math.abs(Math.hypot(missile.vx,missile.vz)-24)<1e-9);
+  missile.target.dead=true;ctx.steerMissile(missile,.05);assert.equal(missile.target,near);
+});
+
+test('siege hits charge the finisher and a full, in-range strike ends the siege',()=>{
+  const P={x:0,z:0,dmg:1,crit:0},boss={x:0,z:-15,hp:1400,armor:0,dmg:18};
+  const siege={boss,required:120,charge:0,integrity:100,attackIn:2,warning:false};boss.siege=siege;
+  let inReach=true,cleared=0,defeatReason;
+  const ctx=vm.createContext({
+    state:'play',P,G:{siege,wave:1,shake:0},CITY_RELAY:{x:0,z:9},pg:{rotation:{}},
+    inRange:()=>inReach,sfx(){},fxRing(){},fxBolt(){},fxPillar(){},siegeBeam(){},burst(){},damagePlayer(){},
+    kill:(e,silent,source)=>{assert.equal(source,'strike');e.dead=true;},clearWave:()=>cleared++,
+    gameOver:reason=>{defeatReason=reason;},
+  });
+  vm.runInContext(section('function resolveHit(','function kill(')+section('function updateSiege(','const WAVE_NAMES='),ctx);
+  ctx.hurt(boss,'sword',20);assert.equal(siege.charge,20);assert.equal(boss.hp,1400);
+  ctx.updateSiege(.8);assert.equal(siege.warning,true);
+  ctx.hurt(boss,'sword',20);assert.equal(siege.charge,60);
+  ctx.fireStrike();assert.equal(cleared,0);
+  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);
+  ctx.hurt(boss,'sword',80);assert.equal(siege.charge,120);
+  inReach=false;ctx.fireStrike();assert.equal(cleared,0);
+  inReach=true;ctx.fireStrike();ctx.fireStrike();assert.equal(boss.hp,0);assert.equal(cleared,1);
+  boss.dead=false;siege.integrity=22;siege.attackIn=.1;
+  ctx.updateSiege(.2);assert.equal(siege.integrity,0);assert.match(defeatReason,/도시 방벽/);
+});

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>메카 서바이버즈 · 네온 방어선</title>
+<title>메카 서바이버즈 · 괴수 공성전</title>
 <style>
 *{box-sizing:border-box;user-select:none;-webkit-user-select:none}
 html,body{margin:0;height:100%;overflow:hidden;background:#05040a;font-family:'Malgun Gothic',system-ui,sans-serif;color:#e1f6ff}
@@ -18,9 +18,13 @@ canvas{display:block;touch-action:none}
 #wavetitle{font-size:20px;font-weight:700;color:#bcf3ff;text-shadow:0 0 8px #17799e,0 2px 2px #000}
 #timebar{width:min(260px,40vw);height:10px;margin:4px auto 0}#timebar>i{background:linear-gradient(90deg,#4ad0ff,#b9f0ff)}
 #kills{text-align:right;font-size:15px;text-shadow:0 0 4px #000;min-width:90px}
-#bossbar{position:absolute;top:70px;left:50%;transform:translateX(-50%);width:min(520px,80vw);display:none}
-#bossbar>i{background:linear-gradient(#c04aff,#5a1a90)}
-#bossname{position:absolute;top:50px;left:0;right:0;text-align:center;font-size:14px;color:#e6b8ff;text-shadow:0 0 6px #a040ff}
+#siegeStatus{position:absolute;top:54px;left:50%;transform:translateX(-50%);width:min(540px,92vw);text-align:center}
+#siegeStatus .meters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:5px}
+#bossname{font-size:14px;color:#e6b8ff;text-shadow:0 0 6px #a040ff}
+#siegeStatus[data-warning] #bossname{color:#ffd19e;text-shadow:0 0 9px #ff4b44}
+#cityfill{background:linear-gradient(90deg,#187caa,#6eeeff)}#siegeStatus[data-warning] #cityfill{background:linear-gradient(90deg,#bd422d,#ffa963)}
+#strikeFill{background:linear-gradient(90deg,#a25c23,#f7d77c)}
+@media(max-width:600px){#top{gap:6px}#hpbar{width:min(105px,28vw)}#wavebox{min-width:0;flex:1}#wavetitle{font-size:14px}#timebar{width:90%}#kills{min-width:54px;font-size:12px}#siegeStatus{top:48px}}
 #skills{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:60vw}
 .sk{border:1px solid #69aabc88;background:#0b1b2acc;padding:3px 7px;border-radius:5px;font-size:12px}
 .sk b{color:#bcf3ff}
@@ -71,6 +75,8 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 #combatControls{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:grid;gap:6px}
 #combatControls[hidden]{display:none}
 #combatControls button{min-width:118px;min-height:48px;padding:6px 12px;border:2px solid #ffca62;border-radius:10px;background:#20172a;color:#fff;pointer-events:auto;touch-action:manipulation;cursor:pointer;font:inherit;font-weight:700}#combatControls button small{display:block;color:#ded9cb;font-size:11px}#combatControls #empButton{border-color:#a089ff;background:#231643}#combatControls #empButton[aria-disabled=true]{border-color:#69647a;color:#bdb4cf;cursor:default}#fireMode[aria-pressed=true]{border-color:#71efff;background:#0b323e}
+#combatControls #strikeButton{border-color:#ffd183;background:#523025}#combatControls #strikeButton[aria-disabled=true]{border-color:#65585a;background:#27202a;color:#ddd0cd}
+body:has(#combatControls:not([hidden]) #strikeButton:not([hidden])) #soundToggle{bottom:calc(178px + env(safe-area-inset-bottom))}
 #upgradeNotice{position:absolute;top:18%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:7px 14px;background:#101422eb;border-left:3px solid var(--accent);color:#fff;text-align:center;font-weight:700;border-radius:4px}
 #upgradeNotice:empty{display:none}
 </style>
@@ -85,9 +91,15 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
     <div id="wavebox"><div id="wavetitle">웨이브 1</div><div id="timebar" class="bar"><i id="timefill"></i></div></div>
     <div id="kills">격파 0</div>
   </div>
-  <div id="bossname"></div>
-  <div id="bossbar" class="bar"><i id="bossfill"></i></div>
+  <div id="siegeStatus" hidden>
+    <strong id="bossname"></strong>
+    <div class="meters">
+      <div class="bar"><i id="cityfill"></i><span id="cityText"></span></div>
+      <div class="bar"><i id="strikeFill"></i><span id="strikeText"></span></div>
+    </div>
+  </div>
   <div id="combatControls" hidden>
+    <button type="button" id="strikeButton" aria-keyshortcuts="F" aria-disabled="true" hidden><strong>결전포</strong><small>충전 중</small></button>
     <button type="button" id="empButton" aria-keyshortcuts="Space" aria-disabled="false"><strong>EMP 충격파</strong><small>준비 · Space</small></button>
     <button type="button" id="fireMode" aria-label="집중 레이저 모드" aria-pressed="false"><strong>일반 탄막</strong><small>적 무리 제압</small></button>
   </div>
@@ -100,13 +112,13 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
 <div id="joy"><i></i></div>
 
 <div id="start" class="ov on">
-  <h1>메카 서바이버즈<small>네온 방어선</small></h1>
-  <p class="sub">서기 2186년. 이족보행 메카로 외계 군단의 습격에서 네온시를 지켜라.<br>
+  <h1>메카 서바이버즈<small>괴수 공성전</small></h1>
+  <p class="sub">서기 2186년. 거대 괴수가 네온시의 마지막 방벽을 공격합니다.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무장은 자동 발사<br>
   일반 탄막은 적 무리 제압, 집중 레이저는 장갑 관통에 유리합니다.<br>
   <span class="kbd">Space</span> 또는 EMP 버튼 · 주변 적을 느리게 하고 적 탄을 되쏩니다.<br>
-  무기는 전투 중 자동 강화되지 않습니다. 웨이브를 넘길 때마다 <b>무장 강화·신규 무장·부품</b> 중 하나를 선택하세요. · <span class="kbd">P</span> 일시정지<br>
-  5웨이브마다 보스가 출현합니다</p>
+  괴수를 공격해 충전을 모으고 <span class="kbd">F</span> 또는 <b>결전포</b> 버튼으로 일격을 가하세요.<br>
+  웨이브 보급에서 유도 미사일·전투 드론·로켓 포드를 장착할 수 있습니다. · <span class="kbd">P</span> 일시정지</p>
   <button class="btn" id="startBtn">메카 출격</button>
   <p class="sub" id="best"></p>
 </div>
@@ -143,6 +155,8 @@ let audio=null,master=null,soundOn=true;
 const cue={ // 파형, 시작/끝 주파수, 길이, 음량, 최소 재생 간격
   shot:['square',230,65,.045,.07,.065],laser:['sine',850,380,.105,.13,.105],
   emp:['triangle',310,52,.38,.24,.2],
+  launch:['triangle',155,420,.18,.12,.2],
+  warning:['triangle',210,270,.26,.13,.2],strike:['sawtooth',510,46,.62,.19,.4],
   crit:['triangle',680,1350,.07,.16,.1],hurt:['sawtooth',145,46,.16,.16,.2],
   upgrade:['triangle',390,960,.21,.20,.12],clear:['sine',440,880,.35,.22,.4],over:['triangle',320,55,.5,.23,.6]
 };
@@ -200,8 +214,8 @@ renderer.toneMappingExposure=1.1;
 document.body.insertBefore(renderer.domElement,document.body.firstChild);
 
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x1a2038);
-scene.fog=new THREE.FogExp2(0x1a2038,0.0075);
+scene.background=new THREE.Color(0x24222e);
+scene.fog=new THREE.FogExp2(0x24222e,0.008);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,400);
 const cameraHeight=63, cameraSetback=16;
 camera.position.set(0,cameraHeight,cameraSetback);
@@ -235,26 +249,34 @@ districtLight.position.set(-30,50,-20);
 scene.add(districtLight);
 
 /* ================= 환경 ================= */
-function deckTexture(){
+function ruinedStreetTexture(){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
   const g=canvas.getContext('2d');
-  g.fillStyle='#142236';g.fillRect(0,0,512,512);
+  g.fillStyle='#1e1f29';g.fillRect(0,0,512,512);
   for(let row=0;row<4;row++)for(let col=0;col<4;col++){
     const x=col*128,y=row*128;
-    g.fillStyle=(row+col)%2?'#25384b':'#203043';g.fillRect(x+2,y+2,124,124);
-    g.strokeStyle='#32485d';g.strokeRect(x+5.5,y+5.5,117,117);
-    g.fillStyle='#516776';
-    for(const dx of [12,116])for(const dy of [12,116])g.fillRect(x+dx-1,y+dy-1,3,3);
-    if(row===1||col===2){
-      g.fillStyle='#265368';g.fillRect(x+5,y+5,24,3);g.fillRect(x+5,y+8,3,14);
-    }
+    g.fillStyle=(row+col)%2?'#3c3c47':'#353742';g.fillRect(x+1,y+1,126,126);
+    g.strokeStyle='#50515b';g.strokeRect(x+4.5,y+4.5,119,119);
+    if(col===1&&row%2===0){g.fillStyle='#746052';g.fillRect(x+61,y+10,6,76);}
+  }
+  for(let i=0;i<820;i++){
+    g.fillStyle=i%3?'#a1a1a018':'#15182530';
+    g.fillRect(rnd(0,512),rnd(0,512),rnd(1,6),rnd(1,4));
+  }
+  for(let i=0;i<12;i++){
+    const x=rnd(30,470),y=rnd(45,450);
+    g.beginPath();g.moveTo(x-25,y-38);g.lineTo(x-12,y-14);g.lineTo(x-18,y+1);g.lineTo(x+3,y+13);g.lineTo(x+13,y+40);
+    g.moveTo(x-18,y+1);g.lineTo(x-36,y+18);g.moveTo(x+3,y+13);g.lineTo(x+28,y+4);g.lineTo(x+37,y+19);
+    g.strokeStyle='#181720';g.lineWidth=2.5;g.stroke();
+    const stain=g.createRadialGradient(x,y,2,x,y,24);
+    stain.addColorStop(0,'#1b1327a0');stain.addColorStop(1,'#1b132700');g.fillStyle=stain;g.fillRect(x-24,y-24,48,48);
   }
   const t=new THREE.CanvasTexture(canvas);
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(25,25);t.colorSpace=THREE.SRGBColorSpace;
   t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   return t;
 }
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshLambertMaterial({map:deckTexture()}));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshLambertMaterial({map:ruinedStreetTexture()}));
 ground.rotation.x=-Math.PI/2;scene.add(ground);
 
 function deckRing(inner,outer,color,opacity){
@@ -265,7 +287,6 @@ function deckRing(inner,outer,color,opacity){
 }
 deckRing(ARENA-0.25,ARENA+0.25,0x5deaff,0.88);
 deckRing(ARENA-2,ARENA-1.88,0xfa9c44,0.74);
-deckRing(7.8,8,0x58a9c9,0.55);
 
 const towerGeo=new THREE.BoxGeometry(1,1,1);
 const matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0);
@@ -274,27 +295,44 @@ function placeScenery(mesh,i,x,y,z,w,h,d,angle=0){
   matrix.compose(position.set(x,y,z),rotation.setFromAxisAngle(up,angle),scale.set(w,h,d));
   mesh.setMatrixAt(i,matrix);
 }
-const pylons=new THREE.InstancedMesh(towerGeo,new THREE.MeshLambertMaterial({color:0x37536d}),20);
-const beacons=new THREE.InstancedMesh(towerGeo,new THREE.MeshBasicMaterial({color:0x73ecff}),20);
+const pylons=new THREE.InstancedMesh(towerGeo,new THREE.MeshLambertMaterial({color:0x4c4958}),20);
+const beacons=new THREE.InstancedMesh(towerGeo,new THREE.MeshBasicMaterial({color:0xea9955}),20);
+let activeBeacons=0;
 for(let i=0;i<20;i++){
   const a=i*TAU/20,x=Math.cos(a)*(ARENA+2),z=Math.sin(a)*(ARENA+2);
-  placeScenery(pylons,i,x,2.1,z,1.4,4.2,2.7,-a);
-  placeScenery(beacons,i,x,4.35,z,1.5,0.26,2.8,-a);
+  const h=i%3===0?4.2:rnd(.8,2.7);
+  placeScenery(pylons,i,x,h/2,z,1.4,h,2.7,-a);
+  if(i%3===0)placeScenery(beacons,activeBeacons++,x,h+.12,z,1.5,.23,2.8,-a);
 }
-const towers=new THREE.InstancedMesh(towerGeo,new THREE.MeshLambertMaterial({color:0x253752}),72);
-const windows=new THREE.InstancedMesh(towerGeo,new THREE.MeshBasicMaterial({color:0x2684a9}),72*5);
+beacons.count=activeBeacons;
+const concrete=new THREE.MeshLambertMaterial({color:0x64616f});
+const towers=new THREE.InstancedMesh(towerGeo,concrete,72*3);
+const windows=new THREE.InstancedMesh(towerGeo,new THREE.MeshBasicMaterial({color:0x6fb5bb}),72*4);
+let windowIndex=0;
 for(let i=0;i<72;i++){
   const a=i*TAU/36,r=rnd(i<36?ARENA+13:ARENA+38,i<36?ARENA+22:ARENA+65);
-  const x=Math.cos(a)*r,z=Math.sin(a)*r,w=rnd(3.5,7),h=rnd(5,18);
-  const color=new THREE.Color().setHSL(rnd(0.53,0.65),0.32,rnd(0.5,0.8));
-  towers.setColorAt(i,color);
-  placeScenery(towers,i,x,h/2,z,w,h,w);
-  for(let floor=0;floor<5;floor++){
-    const y=h*(0.2+floor*0.15);
-    placeScenery(windows,i*5+floor,x,y,z,w+0.08,0.13,w+0.08);
+  const x=Math.cos(a)*r,z=Math.sin(a)*r,w=rnd(4,9),h=rnd(4,16);
+  const weathering=new THREE.Color().setScalar(rnd(.44,.98));
+  for(let j=0;j<3;j++)towers.setColorAt(i*3+j,weathering);
+  placeScenery(towers,i*3,x,h/2,z,w,h,w);
+  // Uneven pieces of the original upper floors remain on the roof.
+  const brokenHeight=rnd(1,6);
+  placeScenery(towers,i*3+1,x-w*.23,h+brokenHeight*.48,z,w*.45,brokenHeight,w*.88);
+  placeScenery(towers,i*3+2,x+w*.22,h+brokenHeight*.2,z+w*.29,w*.43,brokenHeight*.42,w*.34);
+  for(let j=0;j<4;j++){
+    if(Math.random()<.66)continue;
+    const side=j%2===0?1:-1;
+    placeScenery(windows,windowIndex++,x+w*.24*side,h*(.16+j*.19),z+side*(w*.5+.04),w*rnd(.12,.33),.19,.12);
   }
 }
-scene.add(pylons,beacons,towers,windows);
+windows.count=windowIndex;
+const rubble=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1,0),concrete,124);
+for(let i=0;i<124;i++){
+  const a=rnd(0,TAU),r=rnd(ARENA+3,ARENA+25),size=rnd(.4,2.5);
+  rubble.setColorAt(i,new THREE.Color().setScalar(rnd(.36,.9)));
+  placeScenery(rubble,i,Math.cos(a)*r,size*.24,Math.sin(a)*r,size,size*.45,size*.7,a);
+}
+scene.add(pylons,beacons,towers,windows,rubble);
 
 /* ================= 파티클 ================= */
 const MAXP=8000;
@@ -483,12 +521,12 @@ const pLight=new THREE.PointLight(0x66ccff,14,30,1.6);pLight.position.y=4;player
 
 /* ================= 상태 ================= */
 let state='menu';
-const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false};
+const G={wave:1,waveT:0,waveDur:30,spawnT:0,burstT:8,kills:0,time:0,shake:0,rerolls:2,siege:null,cleared:false};
 const P={};
 function resetPlayer(){
   Object.assign(P,{x:0,z:0,hp:100,maxHp:100,inv:0,face:0,dmg:1,cd:1,area:1,spd:1,reg:0,killHeal:0,crit:0.05,critDamage:2,armor:5,dr:0,laser:false,focusAge:0,aimT:0,slash:0,centerGun:0,empCooldown:0,skills:{sword:1},items:{},t:{},walk:0});
 }
-let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[];
+let enemies=[],projs=[],waves=[],ebul=[],orbs=[],orbit=[],drones=[];
 const keys={};
 let joy={on:false,x:0,z:0};
 
@@ -498,7 +536,7 @@ const ET={
   assassin:{armor:2,crit:0.12,critDamage:1.6,name:'에일리언 버그',hp:14,spd:8.8,dmg:7,r:0.7,eye:0x9aff3a,sc:1},
   archer:{armor:6,crit:0.09,critDamage:1.5,name:'저격병',hp:18,spd:3.4,dmg:7,r:0.75,eye:0xffe040,sc:1,ranged:true},
   brute:{armor:24,crit:0.05,critDamage:1.5,name:'중장갑병',hp:120,spd:2.6,dmg:16,r:1.5,eye:0xff7a1a,sc:1.6},
-  boss:{armor:32,crit:0.08,critDamage:1.6,name:'에일리언 마더',hp:1400,spd:3.0,dmg:24,r:3.4,eye:0xffe030,sc:3.0}
+  boss:{armor:32,crit:0.08,critDamage:1.6,name:'공성괴수 헤카톤',hp:1400,spd:1.6,dmg:18,r:5.5,eye:0xffa65e,sc:5.0}
 };
 // 콘트라풍 적: 부위를 정점 색상으로 칠해 몸통 1개 + 다리 2개 + 발광부 1개 메시로 병합 (드로우콜 절약)
 const _vc=new THREE.Color();
@@ -543,15 +581,26 @@ function bug(){
   return {body:mergeGeometries(b),glow:mergeGeometries(gl),leg:null};
 }
 function alien(){
-  const F=0xb04e84,D=0x5e1c48,W=0xeadcb8,b=[],gl=[];
-  b.push(tc(new THREE.SphereGeometry(1,18,12),F,0,1.35,0,0,0,0,1.05,0.9,1.0));
-  b.push(tc(new THREE.SphereGeometry(0.45,10,8),D,-0.2,2.05,0.35),tc(new THREE.SphereGeometry(0.45,10,8),D,-0.2,2.05,-0.35),tc(new THREE.SphereGeometry(0.5,10,8),D,-0.55,1.85,0));
-  b.push(tc(eB(0.85,0.3,1.2),D,0.5,0.55,0));
-  for(let z=-0.45;z<=0.46;z+=0.15){b.push(tc(new THREE.ConeGeometry(0.06,0.26,4),W,0.86,0.8,z),tc(new THREE.ConeGeometry(0.06,0.24,4),W,0.9,1.0,z,0,0,Math.PI));}
-  for(const s of [1,-1])b.push(tc(new THREE.ConeGeometry(0.18,1.1,6),W,0,2.05,0.85*s,0.75*s));
-  for(const z of [-0.5,0,0.5])b.push(tc(new THREE.ConeGeometry(0.16,1.0,6),D,-0.95,0.55,z,0,0,2.3));
-  for(const s of [1,-1])gl.push(tc(eB(0.1,0.17,0.42),0,0.93,1.58,0.38*s,-0.45*s,0,0.4));
-  gl.push(tc(eB(0.05,0.12,0.9),0,0.84,0.9,0));
+  const hide=0x744463,plate=0x3b274a,bone=0xedb78d,b=[],gl=[];
+  const sphere=new THREE.SphereGeometry(1,14,9),spine=new THREE.ConeGeometry(.25,1,5);
+  b.push(tc(sphere,hide,-.16,1.12,0,0,0,0,1.18,.8,.93));
+  b.push(tc(sphere,plate,.87,1.5,0,0,0,-.2,.7,.52,.53));
+  b.push(tc(eB(.77,.22,.76),hide,1.08,1.1,0));
+  for(let i=0;i<4;i++){
+    const x=-1.1+i*.4;
+    b.push(tc(spine,bone,x,1.98+.1*i,0,0,0,.56,.74,.84,.52));
+    b.push(tc(new THREE.ConeGeometry(.052,.21,4),bone,1.4,1.23,(i-1.5)*.2,0,0,Math.PI));
+  }
+  b.push(tc(spine,plate,-1.38,1.03,0,0,0,1.35,1.65,1.6,1.65));
+  for(const side of [-1,1]){
+    b.push(tc(sphere,plate,.38,1.04,side*.87,0,0,-.36,.58,.55,.32));
+    b.push(tc(sphere,hide,.72,.45,side*1.04,0,0,.35,.56,.31,.29));
+    b.push(tc(sphere,plate,-.79,.48,side*.69,0,0,-.48,.48,.37,.37));
+    b.push(tc(spine,bone,1.16,.43,side*1.03,0,0,-1.5,.7,.56,.7));
+    b.push(tc(spine,bone,.63,1.7,side*.44,side*.6,0,.48,.8,.9,.78));
+    gl.push(tc(eB(.24,.096,.14),0,1.22,1.63,side*.4));
+  }
+  gl.push(tc(sphere,0,1.43,1.28,0,0,0,0,.12,.14,.24));
   return {body:mergeGeometries(b),glow:mergeGeometries(gl),leg:null};
 }
 const EG={
@@ -575,14 +624,13 @@ function spawnEnemy(type,x,z,elite=false){
   let legs=null;if(eg.leg){legs=[];for(const s of [1,-1]){const l=new THREE.Mesh(eg.leg,mat);l.position.set(0,0.9,eg.legZ*s);g.add(l);legs.push(l);}}
   let sc=T.sc*(elite?1.3:1);
   if(elite){const r=new THREE.Mesh(ringGeo,ownGlow(0xffcc30,0.9));r.scale.set(1.6,1,1.6);r.position.y=0.1;g.add(r);mat.emissive.setHex(0x553300);}
-  if(type==='boss'){const r=new THREE.Mesh(ringGeo,ownGlow(0xc040ff,0.9));r.scale.set(1.5,1,1.5);r.position.y=0.1;g.add(r);}
+  if(type==='boss'){const r=new THREE.Mesh(ringGeo,glowMat(0xc040ff));r.scale.set(1.1,1,1.1);r.position.y=0.025;g.add(r);}
   g.scale.setScalar(sc);g.position.set(x,0,z);scene.add(g);
-  const baseHp=type==='boss'?T.hp*(2+0.55*(w-5)+0.03*(w-5)**2):T.hp*hpScale(w)*(elite?4:1);
+  const baseHp=type==='boss'?T.hp:T.hp*hpScale(w)*(elite?4:1);
   const hp=Math.round(baseHp*durabilityBonus(w));
   const e={type,armor:T.armor+(elite?8:0),crit:T.crit,critDamage:T.critDamage,mesh:g,mat,baseEm,body,legs,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:T.spd*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
     r:T.r*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),t2:rnd(4,7),ph:rnd(0,TAU),elite,boss:type==='boss',ranged:!!T.ranged,dead:false,atk:0};
   enemies.push(e);
-  if(e.boss){G.bossAlive++;G.boss=e;}
   return e;
 }
 function pickType(w){
@@ -631,6 +679,12 @@ function resolveHit(base,attacker,target,roll=Math.random(),armorPierce=0){
 function hurt(e,source,base,kx=0,kz=0,kf=0){
   if(e.dead)return;
   const {d,crit}=resolveHit(base*P.dmg,P,e,Math.random(),source==='laser' ? .85 : 0);
+  if(e.siege){
+    const s=e.siege;
+    s.charge=Math.min(s.required,s.charge+d*(s.warning?2:1));
+    e.flash=.08;
+    return;
+  }
   if(crit)sfx('crit');
   e.hp-=d;e.flash=0.1;
   if(kf){const l=Math.hypot(kx,kz)||1;const rs=e.boss?0.08:(e.type==='brute'?0.5:1);e.kx+=kx/l*kf*rs;e.kz+=kz/l*kf*rs;}
@@ -642,7 +696,7 @@ function kill(e,silent=false,source){
   const c=ET[e.type].eye;
   burst(e.x,1,e.z,e.boss?120:(e.elite?30:12),c,e.boss?18:9,e.boss?2.2:1.1,0.7);
   burst(e.x,1,e.z,e.boss?60:6,0xffd070,e.boss?22:10,0.8,0.5);
-  if(e.boss){G.bossAlive--;G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));if(G.boss===e)G.boss=null;}
+  if(e.boss){G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));}
   if(silent)return;
   G.kills++;
   if(P.killHeal)P.hp=Math.min(P.maxHp,P.hp+P.killHeal);
@@ -704,6 +758,7 @@ function showFireMode(){
   btn.firstElementChild.textContent=P.laser?'집중 레이저':'일반 탄막';
   btn.lastElementChild.textContent=P.laser?'장갑 관통':'적 무리 제압';
   syncEmpButton();
+  syncSiegeHud();
 }
 function toggleFireMode(){if(state!=='play')return;P.laser=!P.laser;P.focusAge=0;beam.visible=false;showFireMode();}
 // Secondary touches do not always synthesize clicks while the joystick is held.
@@ -714,6 +769,7 @@ function bindCombatButton(id,action){
 }
 bindCombatButton('fireMode',toggleFireMode);
 bindCombatButton('empButton',fireEmp);
+bindCombatButton('strikeButton',fireStrike);
 
 const EMP_RADIUS=10*REACH_MULTIPLIER,EMP_RECHARGE=16,EMP_RETURN_LIMIT=10;
 function syncEmpButton(){
@@ -770,9 +826,75 @@ function laserHits(x,z,dx,dz,width,reach){
     if(along+edge>=0&&along-edge<=reach)hits.push({e,d:Math.max(0,along-edge)});
   }return hits.sort((a,b)=>a.d-b.d);
 }
-function roundExplosion(x,z,primary,damage){
-  fxRing(x,z,0.5,4,0.3,0xff9a30);burst(x,1.2,z,14,0xff7a20,10,1.3,0.4);
-  for(const e of enemies)if(targetable(e)&&e!==primary&&(e.x-x)**2+(e.z-z)**2<16)hurt(e,'sword',damage*0.5);
+function roundExplosion(x,z,primary,damage,source,radius){
+  fxRing(x,z,0.5,radius,0.3,0xff9a30);burst(x,1.2,z,14,0xff7a20,10,1.3,0.4);
+  for(const e of enemies)if(targetable(e)&&e!==primary&&(e.x-x)**2+(e.z-z)**2<radius**2)hurt(e,source,damage*.5);
+}
+
+const droneChassis=new THREE.BoxGeometry(1.08,.34,.68),droneWing=new THREE.BoxGeometry(.54,.19,.36);
+const droneLens=new THREE.BoxGeometry(.12,.16,.32);
+const supportHull=new THREE.MeshLambertMaterial({color:0xaebed1});
+const supportTrim=new THREE.MeshLambertMaterial({color:0x33475d});
+const droneLight=new THREE.MeshBasicMaterial({color:0x72ffbe});
+const roundBody=new THREE.CylinderGeometry(.18,.25,1.18,8);roundBody.rotateZ(-Math.PI/2);
+const roundNose=new THREE.ConeGeometry(.18,.4,8);roundNose.rotateZ(-Math.PI/2);
+const roundFin=new THREE.BoxGeometry(.38,.07,.71);
+
+function buildDrone(){
+  const drone=new THREE.Group();
+  const hull=new THREE.Mesh(droneChassis,supportHull),lens=new THREE.Mesh(droneLens,droneLight);
+  lens.position.x=.56;drone.add(hull,lens);
+  for(const side of [-1,1]){
+    const wing=new THREE.Mesh(droneWing,supportTrim);wing.position.set(-.2,-.05,side*.47);drone.add(wing);
+  }
+  scene.add(drone);return drone;
+}
+function nearestThreat(x,z,used){
+  let best=null,bestD=Infinity;
+  for(const e of enemies){
+    if(!targetable(e)||used?.has(e))continue;
+    const d=(e.x-x)**2+(e.z-z)**2;
+    if(d<bestD){best=e;bestD=d;}
+  }
+  return best;
+}
+function launchSupportRound(source,x,y,z,angle,speed,dmg,options={}){
+  const tracer=source==='missile'?0x7bdcff:source==='rocket'?0xff9c48:0x72ffbe;
+  let m;
+  if(source==='drone'){
+    m=new THREE.Mesh(gBullet,shotMaterial(tracer));m.scale.setScalar(.78);
+  }else{
+    m=new THREE.Group();
+    const body=new THREE.Mesh(roundBody,supportHull),tip=new THREE.Mesh(roundNose,glowMat(tracer));
+    const fin=new THREE.Mesh(roundFin,supportTrim);
+    tip.position.x=.71;fin.position.x=-.43;m.add(body,tip,fin);
+    if(source==='rocket')m.scale.setScalar(1.45);
+  }
+  const dx=Math.cos(angle),dz=Math.sin(angle);
+  m.position.set(x,y,z);faceDir(m,dx,dz);scene.add(m);
+  projs.push({m,tracer,x,z,vx:dx*speed,vz:dz*speed,dmg,source,life:1.25,pierce:0,hit:new Set(),r:.7,...options});
+}
+function steerMissile(p,dt){
+  if(!p.target||!targetable(p.target))p.target=nearestThreat(p.x,p.z);
+  if(!p.target)return;
+  const current=Math.atan2(p.vz,p.vx),desired=Math.atan2(p.target.z-p.z,p.target.x-p.x);
+  const turn=Math.atan2(Math.sin(desired-current),Math.cos(desired-current));
+  const angle=current+clamp(turn,-p.turnRate*dt,p.turnRate*dt);
+  const speed=Math.hypot(p.vx,p.vz);
+  p.vx=Math.cos(angle)*speed;p.vz=Math.sin(angle)*speed;
+  faceDir(p.m,p.vx,p.vz);
+}
+function bestRocketTarget(radius){
+  const candidates=nearestList(8);
+  let best=null,bestScore=-1;
+  for(const candidate of candidates){
+    let score=0;
+    for(const e of enemies){
+      if(targetable(e)&&(e.x-candidate.x)**2+(e.z-candidate.z)**2<=radius**2)score++;
+    }
+    if(score>bestScore){best=candidate;bestScore=score;}
+  }
+  return best;
 }
 const SK={
   sword:{name:'연발사격',code:'BALLISTIC',icon:'🔫',color:'#ffd23a',desc:'넓은 탄막은 적 무리를, 장갑을 뚫는 평행 레이저는 중장갑 적을 노린다.',
@@ -822,7 +944,60 @@ const SK={
         const m=new THREE.Mesh(gBullet,shotMaterial(i===0?0xffdc53:tracer));
         m.scale.setScalar(P.area*(1+lv*0.05));if(lv>=4)m.scale.x*=1.8;
         m.position.copy(muzzle);faceDir(m,Math.cos(a),Math.sin(a));scene.add(m);
-        projs.push({m,tracer,x:muzzle.x,z:muzzle.z,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt*1.12/(2*spread+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,boom:lv>=8});
+        projs.push({m,tracer,x:muzzle.x,z:muzzle.z,vx:Math.cos(a)*55,vz:Math.sin(a)*55,dmg:power*cnt*1.12/(2*spread+1),pierce:lv>=4?(lv>=7?3:1):0,life:1.0,hit:new Set(),r:0.8*P.area,splash:lv>=8?4:0});
+      }
+    }},
+  missile:{name:'유도 미사일',code:'HOMING',icon:'🚀',color:'#7bdcff',advanced:true,desc:'휘어 날아가 지정한 적을 추적합니다. 표적이 사라지면 다른 적을 찾습니다.',
+    mile:{2:'미사일 위력 증가',3:'발사 미사일 +1',4:'미사일 위력 증가',5:'추적 선회 속도 증가',6:'발사 미사일 +1',7:'미사일 위력 증가',8:'미사일 속도와 위력 증가'},
+    update(lv,dt){
+      P.t.missile=Math.max(0,(P.t.missile??0)-dt);
+      if(P.t.missile>0)return;
+      const count=lv>=6?3:lv>=3?2:1,targets=nearestList(count);
+      if(!targets.length)return;
+      P.t.missile=cdOf(2.3,lv);
+      sfx('launch');
+      for(let i=0;i<count;i++){
+        const target=targets[i%targets.length],angle=Math.atan2(target.z-P.z,target.x-P.x);
+        const launchAngle=angle+(i%2===0?-.46:.46);
+        launchSupportRound('missile',P.x,3.25,P.z,launchAngle,lv>=8?29:24,23+6*(lv-1),{turnRate:lv>=5?7:5,target});
+      }
+    }},
+  drone:{name:'전투 드론',code:'ESCORT',icon:'🛸',color:'#72ffbe',advanced:true,desc:'메카 주변을 돌며 가까운 적을 독립적으로 조준하고 사격합니다.',
+    mile:{2:'드론 사격 위력 증가',3:'드론 사격 위력 증가',4:'호위 드론 +1',5:'드론 사격 위력 증가',6:'드론 사격 위력 증가',7:'호위 드론 +1',8:'드론 연사 속도 증가'},
+    update(lv,dt){
+      const count=lv>=7?3:lv>=4?2:1;
+      while(drones.length<count)drones.push(buildDrone());
+      P.t.drone=Math.max(0,(P.t.drone??0)-dt);
+      const firing=P.t.drone===0,used=firing?new Set():null;
+      for(const [i,drone] of drones.entries()){
+        const a=G.time*1.8+i/count*TAU,x=P.x+Math.cos(a)*3.4,z=P.z+Math.sin(a)*3.4;
+        const y=3.05+Math.sin(G.time*5+i)*.22;
+        drone.visible=true;drone.position.set(x,y,z);
+        if(!firing)continue;
+        const target=nearestThreat(x,z,used)||nearestThreat(x,z);
+        if(!target)continue;
+        used.add(target);
+        const angle=Math.atan2(target.z-z,target.x-x);
+        faceDir(drone,Math.cos(angle),Math.sin(angle));
+        launchSupportRound('drone',x,y,z,angle,36,6+3*(lv-1));
+      }
+      if(used?.size)P.t.drone=cdOf(lv>=8 ? .64 : .96,lv);
+    }},
+  rocket:{name:'로켓 포드',code:'SALVO',icon:'💥',color:'#ffad65',advanced:true,desc:'적이 모인 곳에 직선 로켓을 쏩니다. 명중하면 주변 적도 폭발 피해를 받습니다.',
+    mile:{2:'로켓 위력 증가',3:'폭발 반경 증가',4:'로켓 위력 증가',5:'동시 발사 로켓 +1',6:'폭발 반경 증가',7:'로켓 위력 증가',8:'폭발 반경 대폭 증가'},
+    update(lv,dt){
+      P.t.rocket=Math.max(0,(P.t.rocket??0)-dt);
+      if(P.t.rocket>0)return;
+      const radius=(3.2+(lv>=3 ? .6 : 0)+(lv>=6 ? .6 : 0)+(lv>=8?1.2:0))*P.area;
+      const target=bestRocketTarget(radius);
+      if(!target)return;
+      P.t.rocket=cdOf(3.3,lv);
+      sfx('launch');
+      const angle=Math.atan2(target.z-P.z,target.x-P.x),count=lv>=5?2:1;
+      for(let i=0;i<count;i++){
+        const offset=count===1?0:(i-.5)*1.1;
+        const x=P.x-Math.sin(angle)*offset,z=P.z+Math.cos(angle)*offset;
+        launchSupportRound('rocket',x,2.8,z,angle,21,28+7*(lv-1),{splash:radius});
       }
     }},
   orbit:{name:'궤도 블레이드',code:'ORBIT',icon:'🌀',color:'#9fb0ff',desc:'회전하는 블레이드가 메카 주변의 적을 벤다.',
@@ -945,6 +1120,11 @@ function buildChoices(){
   const upgrades=pool.filter(c=>c.kind==='skill'&&c.lv>0);
   const out=[];
   if(upgrades.length){const card=upgrades[Math.floor(Math.random()*upgrades.length)];out.push(pool.splice(pool.indexOf(card),1)[0]);}
+  if(G.wave===1){
+    // Make the new support weapons available as soon as the player earns a supply pick.
+    const prototypes=pool.filter(c=>c.kind==='skill'&&!c.lv&&SK[c.id].advanced);
+    if(prototypes.length){const card=prototypes[Math.floor(Math.random()*prototypes.length)];out.push(pool.splice(pool.indexOf(card),1)[0]);}
+  }
   while(out.length<3&&pool.length){let tot=0;pool.forEach(p=>tot+=p.w);let r=Math.random()*tot,k=0;for(;k<pool.length;k++){r-=pool[k].w;if(r<=0)break;}k=Math.min(k,pool.length-1);out.push(pool.splice(k,1)[0]);}
   return out;
 }
@@ -965,7 +1145,7 @@ function showPick(){
     d.onclick=()=>choose(i);box.appendChild(d);
   });
   $('rerollBtn').textContent=`🔄 다시 뽑기 (${G.rerolls})`;$('rerollBtn').style.visibility=G.rerolls>0?'visible':'hidden';
-  $('pickTitle').textContent=`第${G.wave}방어 성공!`;
+  $('pickTitle').textContent=`웨이브 ${G.wave} 방어 성공!`;
   $('pick').classList.add('on');
 }
 function choose(i){
@@ -999,28 +1179,108 @@ function refreshSkillPanel(){
 }
 
 /* ================= 웨이브 ================= */
+const CITY_RELAY={x:0,z:9};
+const cityRelay=new THREE.Group();
+{
+  const footing=new THREE.Mesh(new THREE.CylinderGeometry(2.55,2.95,.45,8),supportTrim);
+  const tower=new THREE.Mesh(new THREE.CylinderGeometry(.92,1.4,2.4,6),supportHull);
+  const beacon=new THREE.Mesh(new THREE.OctahedronGeometry(.75),glowMat(0x6deaff));
+  const shield=new THREE.Mesh(new THREE.SphereGeometry(3.2,18,10,0,TAU,0,Math.PI/2),ownGlow(0x4deaff,.14));
+  footing.position.y=.24;tower.position.y=1.24;beacon.position.y=3;
+  cityRelay.add(footing,tower,beacon,shield);
+  cityRelay.position.set(CITY_RELAY.x,0,CITY_RELAY.z);
+  cityRelay.visible=false;scene.add(cityRelay);
+}
+function syncSiegeHud(){
+  const siege=G.siege,panel=$('siegeStatus'),button=$('strikeButton');
+  const visible=!!siege&&state==='play';
+  panel.hidden=button.hidden=!visible;
+  if(!visible)return;
+  const charge=Math.floor(100*siege.charge/siege.required),inReach=inRange(siege.boss.x,siege.boss.z);
+  const ready=charge===100&&inReach;
+  panel.toggleAttribute('data-warning',siege.warning);
+  $('bossname').textContent=siege.warning?'⚠ 헤카톤이 방벽을 공격합니다':'공성괴수 헤카톤';
+  $('cityfill').style.width=siege.integrity+'%';$('cityText').textContent=`도시 방벽 ${siege.integrity}%`;
+  $('strikeFill').style.width=charge+'%';$('strikeText').textContent=`결전포 충전 ${charge}%`;
+  button.setAttribute('aria-disabled',String(!ready));
+  button.lastElementChild.textContent=ready?'발사 · F':charge===100?'괴수에게 접근':`충전 ${charge}%`;
+}
+function siegeBeam(x1,y1,z1,x2,y2,z2,color,width,life){
+  const dir=new THREE.Vector3(x2-x1,y2-y1,z2-z1),length=dir.length();
+  const glow=new THREE.Mesh(beamShape,ownGlow(color,.44));
+  const core=new THREE.Mesh(beamShape,ownGlow(0xfff5da,.88));
+  const group=new THREE.Group();group.add(glow,core);group.position.set(x1,y1,z1);
+  group.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),dir.normalize());scene.add(group);
+  fx.push({t:0,life,upd(u){
+    const size=width*(1-.72*u);
+    glow.scale.set(length,size,size);core.scale.set(length,size*.36,size*.36);
+    glow.material.opacity=.44*(1-u);core.material.opacity=.88*(1-u);
+  },end(){scene.remove(group);glow.material.dispose();core.material.dispose();}});
+}
+function beginSiege(){
+  const boss=spawnEnemy('boss',0,-15);
+  boss.mesh.rotation.y=-Math.PI/2;
+  const siege={boss,charge:0,required:120+Math.min(G.wave*9,270),integrity:100,attackIn:4.2,warning:false};
+  G.siege=boss.siege=siege;
+  cityRelay.visible=true;
+}
+function updateSiege(dt){
+  const s=G.siege;
+  if(!s||s.boss.dead)return;
+  s.attackIn-=dt;
+  const boss=s.boss,{x,z}=CITY_RELAY;
+  if(!s.warning&&s.attackIn<=1.35){
+    s.warning=true;sfx('warning');
+    fxRing(x,z,5.6,1.4,1.35,0xff7045,.16,.95);
+    fxRing(boss.x,boss.z,5.7,3.5,1.35,0xff9868,.2,.85);
+  }
+  if(s.attackIn>0)return;
+  s.warning=false;s.attackIn=5.6;
+  s.integrity=Math.max(0,s.integrity-Math.min(36,20+G.wave*2));
+  siegeBeam(boss.x,6.6,boss.z+4.8,x,1.9,z,0xff4a33,1.4,.42);
+  fxRing(x,z,1,8,.55,0xff7646,.21);burst(x,1.7,z,48,0xff7344,14,1.3,.72,3);
+  G.shake=Math.max(.8,G.shake);
+  if(s.integrity===0){gameOver('도시 방벽이 무너졌습니다');return;}
+  if(inRange(x,z,5.6))damagePlayer(boss.dmg*.65,boss);
+}
+function fireStrike(){
+  const s=G.siege;
+  if(state!=='play'||!s||s.boss.dead||s.charge<s.required||!inRange(s.boss.x,s.boss.z))return;
+  const boss=s.boss;
+  sfx('strike');
+  P.face=Math.atan2(boss.z-P.z,boss.x-P.x);pg.rotation.y=-P.face;
+  siegeBeam(P.x,2.3,P.z,boss.x,6.2,boss.z,0x78eaff,2.6,.75);
+  fxBolt(P.x,2.3,P.z,boss.x,6.2,boss.z,0x9ff6ff,.68,13,.8);
+  fxPillar(boss.x,boss.z,4,.6,0xb4fbff);
+  boss.hp=0;kill(boss,false,'strike');
+  clearWave();
+}
 const WAVE_NAMES=['외곽 방어선','수송 터미널','침입 신호','외계 정찰대','중장갑 강습','전력망 교란','도심 침투','궤도 봉쇄','최종 방어선','모함 접근'];
 function startWave(){
-  beam.visible=false;showFireMode();
+  beam.visible=false;
   G.waveT=0;G.waveDur=Math.min(45,28+(G.wave-1)*1.5);G.spawnT=1.2;G.burstT=9;G.cleared=false;
-  const isBoss=G.wave%5===0;
-  if(isBoss){const n=1+Math.floor((G.wave-5)/10);for(let i=0;i<n;i++){const a=rnd(0,TAU);spawnEnemy('boss',clamp(P.x+Math.cos(a)*22,-ARENA+4,ARENA-4),clamp(P.z+Math.sin(a)*22,-ARENA+4,ARENA-4));}}
-  const nm=WAVE_NAMES[(G.wave-1)%WAVE_NAMES.length];
-  banner(`웨이브 ${G.wave}`,isBoss?'⚠ 대형 생체 병기 접근 ⚠':nm);
+  const isBoss=G.wave===1||G.wave%5===0;
+  if(isBoss)beginSiege();
+  const nm=isBoss?'괴수 공성전':WAVE_NAMES[(G.wave-1)%WAVE_NAMES.length];
+  banner(`웨이브 ${G.wave}`,isBoss?'⚠ 도시 방벽을 지켜라 ⚠':nm);
   $('wavetitle').textContent=`웨이브 ${G.wave} · ${nm}`;
   P.inv=1.5;
+  showFireMode();
 }
 function banner(t,s){const b=$('banner');b.innerHTML=t+(s?`<small>${s}</small>`:'');b.classList.remove('show');void b.offsetWidth;b.classList.add('show');}
 function clearWave(){
   sfx('clear');
+  const defeated=!!G.siege?.boss.dead;
+  G.siege=null;cityRelay.visible=false;
   G.cleared=true;state='clearing';beam.visible=false;showFireMode();
-  banner('방어 성공','웨이브 클리어');
+  banner(defeated?'괴수 격파':'방어 성공',defeated?'결전포 명중':'웨이브 클리어');
   fxRing(P.x,P.z,1,70,1.2,0xffe090,0.2);fxRing(P.x,P.z,1,50,1.0,0xffffff,0.25);fxPillar(P.x,P.z,2.5,0.8,0xfff0c0);G.shake=1;
   for(const e of enemies)if(!e.dead){kill(e,true);}
   enemies=enemies.filter(e=>!e.dead);
   for(const b of ebul)scene.remove(b.m);ebul=[];
   for(const p of projs)scene.remove(p.m);projs=[];
   for(const w of waves)scene.remove(w.m);waves=[];
+  for(const drone of drones)drone.visible=false;
   P.hp=Math.min(P.maxHp,P.hp+P.maxHp*0.25);
   setTimeout(()=>{if(state==='clearing'){state='pick';showPick();}},1500);
 }
@@ -1096,11 +1356,14 @@ function updateEnemies(dt){
       e.t1-=dt;if(e.t1<=0&&d<28){e.t1=rnd(2,2.8);enemyShot(e,Math.atan2(dz,dx),13,e.dmg);}
     }
     if(e.boss){
-      e.t1-=dt;e.t2-=dt;
-      if(e.t1<=0){e.t1=3.5;const k=14+G.wave,off=rnd(0,TAU);for(let j=0;j<k;j++)enemyShot(e,off+j/k*TAU,11,e.dmg*0.45,0xd040ff);
-        fxRing(e.x,e.z,1,6,0.5,0xd040ff);G.shake=Math.max(G.shake,0.3);}
-      if(e.t2<=0){e.t2=7;const a=Math.atan2(dz,dx);for(let j=-2;j<=2;j++)enemyShot(e,a+j*0.18,16,e.dmg*0.6,0xff4040);
-        for(let j=0;j<5&&enemies.length<260;j++){const a2=rnd(0,TAU);spawnEnemy('grunt',clamp(e.x+Math.cos(a2)*5,-ARENA,ARENA),clamp(e.z+Math.sin(a2)*5,-ARENA,ARENA));}}
+      const cityX=CITY_RELAY.x-e.x,cityZ=CITY_RELAY.z-e.z,cityDist=Math.hypot(cityX,cityZ);
+      mx=cityDist>22?cityX/cityDist:0;mz=cityDist>22?cityZ/cityDist:0;
+      e.t1-=dt;
+      if(e.t1<=0&&d<32){
+        e.t1=3.4;
+        const heading=Math.atan2(dz,dx),count=G.wave===1?2:3;
+        for(let j=-count;j<=count;j++)enemyShot(e,heading+j*.21,12,e.dmg*.42,0xfa699e);
+      }
     }
     // 화상
     if(e.burn>0){e.burn-=dt;e.burnAcc+=dt;if(Math.random()<0.4)spawnP(e.x+rnd(-0.5,0.5),rnd(0.5,2),e.z+rnd(-0.5,0.5),0,3,0,0.5,0xff7a20,1.2,-1);
@@ -1120,21 +1383,25 @@ function updateEnemies(dt){
     else if(e.type==='assassin'){e.body.rotation.x=Math.sin(e.walk*2)*0.12;bob=Math.abs(Math.sin(e.walk*2))*0.12;}
     else{const p=1+Math.sin(G.time*3+e.ph)*0.04;e.body.scale.set(p,1/p,p);}
     e.mesh.position.set(e.x,bob,e.z);
-    e.mesh.rotation.y=-Math.atan2(P.z-e.z,P.x-e.x);
-    if(e.flash>0){e.flash-=dt;e.mat.emissive.setHex(0xffffff);}else e.mat.emissive.setHex(e.baseEm);}
+    const facing=e.boss?CITY_RELAY:P;
+    e.mesh.rotation.y=-Math.atan2(facing.z-e.z,facing.x-e.x);
+    e.flash=Math.max(0,e.flash-dt);
+    e.mat.emissive.setHex(e.boss?(e.siege?.warning?0x763020:e.flash>0?0x522845:e.baseEm):(e.flash>0?0xffffff:e.baseEm));}
   enemies=enemies.filter(e=>!e.dead);
 }
 function updateProjectiles(dt){
   for(const p of projs){
     const py=p.m.position.y;
     if(!inRange(p.x,p.z)){p.life=0;continue;}
+    if(p.turnRate)steerMissile(p,dt);
     const step=circleReach(p.x,p.z,p.vx,p.vz,dt);
     p.x+=p.vx*step;p.z+=p.vz*step;p.life=step<dt?0:p.life-dt;
     p.m.position.x=p.x;p.m.position.z=p.z;
-    spawnP(p.x-p.vx*.024,py,p.z-p.vz*.024,0,0,0,.10,p.tracer,.56,0);
+    const exhaust=p.turnRate||p.source==='rocket';
+    spawnP(p.x-p.vx*.024,py,p.z-p.vz*.024,0,0,0,exhaust ? .25 : .10,p.tracer,exhaust ? 1.15 : .56,0);
     for(const e of enemies){if(!targetable(e)||p.hit.has(e))continue;
       if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,p.source||'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,p.source==='emp'?p.tracer:0xffd070,8,1,0.3);
-        if(p.boom)roundExplosion(p.x,p.z,e,p.dmg);
+        if(p.splash)roundExplosion(p.x,p.z,e,p.dmg,p.source||'sword',p.splash);
         if(p.pierce<=0){p.life=0;break;}p.pierce--;}}
     if(Math.hypot(p.x,p.z)>ARENA+5)p.life=0;
   }
@@ -1168,24 +1435,21 @@ function updateProjectiles(dt){
   orbs=orbs.filter(o=>!o.dead);
 }
 function updateSpawns(dt){
-  const w=G.wave;const bossHold=G.waveT>=G.waveDur;
+  const w=G.wave;
   G.waveT+=dt;
-  if(G.waveT<G.waveDur||G.bossAlive>0&&false){
+  if(G.waveT<G.waveDur){
     G.spawnT-=dt;
-    if(G.spawnT<=0){G.spawnT=Math.max(0.1,0.68*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
-    G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','包 圍 !');}
+    if(G.spawnT<=0){G.spawnT=Math.max(0.1,(w===1?1.1:.68)*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
+    G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','포위 공격');}
   }
-  if(G.waveT>=G.waveDur&&G.bossAlive<=0&&!G.cleared)clearWave();
+  if(G.waveT>=G.waveDur&&!G.siege&&!G.cleared)clearWave();
 }
 function updateHud(){
-  if(state==='play')syncEmpButton();
+  if(state==='play'){syncEmpButton();syncSiegeHud();}
   $('hpfill').style.width=Math.max(0,P.hp/P.maxHp*100)+'%';$('hptxt').textContent=`${Math.ceil(P.hp)} / ${P.maxHp}`;
-  const left=Math.max(0,G.waveDur-G.waveT);
-  $('timefill').style.width=Math.min(100,G.waveT/G.waveDur*100)+'%';
+  const progress=G.siege?1-G.siege.attackIn/5.6:G.waveT/G.waveDur;
+  $('timefill').style.width=clamp(progress*100,0,100)+'%';
   $('kills').textContent=`격파 ${G.kills}`;
-  if(G.bossAlive>0&&G.boss){$('bossbar').style.display='block';$('bossname').style.display='block';$('bossname').textContent=ET.boss.name;$('bossfill').style.width=Math.max(0,G.boss.hp/G.boss.maxHp*100)+'%';}
-  else{$('bossbar').style.display='none';$('bossname').style.display='none';}
-  if(G.waveT>=G.waveDur&&G.bossAlive>0)$('wavetitle').textContent=`웨이브 ${G.wave} · 대형 생체 병기를 격파하세요!`;
 }
 function updateVisuals(dt){
   for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const u=f.t/f.life;if(u>=1){f.end&&f.end();fx.splice(i,1);}else f.upd(u,dt);}
@@ -1202,28 +1466,31 @@ function updateCamera(dt){
 
 /* ================= 게임 흐름 ================= */
 function clearWorld(){
+  cityRelay.visible=false;
   for(const e of enemies){scene.remove(e.mesh);e.mat.dispose();}enemies=[];
   for(const p of projs)scene.remove(p.m);projs=[];
   for(const w of waves)scene.remove(w.m);waves=[];
   for(const b of ebul)scene.remove(b.m);ebul=[];
   for(const o of orbs)scene.remove(o.m);orbs=[];
   for(const m of orbit)scene.remove(m);orbit=[];
+  for(const drone of drones)scene.remove(drone);drones=[];
   for(const f of fx){f.end&&f.end();}fx.length=0;
 }
 function newGame(){
   unlockSound().then(ready=>{if(ready&&state==='play')sfx('upgrade');});
   clearWorld();resetPlayer();clearTimeout(noticeTimer);$('upgradeNotice').textContent='';
-  Object.assign(G,{wave:1,waveT:0,kills:0,time:0,shake:0,rerolls:2,boss:null,bossAlive:0,cleared:false});
+  Object.assign(G,{wave:1,waveT:0,kills:0,time:0,shake:0,rerolls:2,siege:null,cleared:false});
   refreshSkillPanel();
   ['start','over','pick','pause'].forEach(i=>$(i).classList.remove('on'));
   state='play';startWave();
 }
-function gameOver(){
+function gameOver(reason='메카 가동 중단'){
   sfx('over');
   state='over';beam.visible=false;showFireMode();
+  for(const drone of drones)drone.visible=false;
   burst(P.x,1.5,P.z,150,0x8ad8ff,16,1.8,1.0);fxRing(P.x,P.z,1,25,1,0xff4040);G.shake=1.5;pg.visible=false;
   const best=Math.max(+localStorage.getItem('wuxiaBest')||0,G.wave);localStorage.setItem('wuxiaBest',best);
-  $('overTxt').innerHTML=`웨이브 ${G.wave}에서 메카 가동 중단<br>격파 ${G.kills} · 최고 기록 웨이브 ${best}`;
+  $('overTxt').textContent=`${reason} · 웨이브 ${G.wave} · 격파 ${G.kills} · 최고 기록 웨이브 ${best}`;
   setTimeout(()=>$('over').classList.add('on'),1200);
 }
 $('startBtn').onclick=newGame;$('retryBtn').onclick=newGame;
@@ -1233,6 +1500,7 @@ addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(state==='pick'){if(e.code==='Digit1')choose(0);if(e.code==='Digit2')choose(1);if(e.code==='Digit3')choose(2);}
   if(e.code==='Space'&&state==='play'){e.preventDefault();if(!e.repeat)fireEmp();}
+  if(e.code==='KeyF'&&!e.repeat)fireStrike();
   if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat){
     if(state==='play'){state='pause';$('pause').classList.add('on');showFireMode();}
     else if(state==='pause'){state='play';$('pause').classList.remove('on');showFireMode();}
@@ -1263,7 +1531,7 @@ function loop(now){
   G.time+=dt;
   if(state==='play'){
     P.empCooldown=Math.max(0,P.empCooldown-dt);
-    updatePlayer(dt);updateSpawns(dt);
+    updatePlayer(dt);updateSpawns(dt);updateSiege(dt);
     if(state==='play'){updateEnemies(dt);if(state==='play')for(const id in P.skills)SK[id].update(P.skills[id],dt);updateProjectiles(dt);updateHud();}
   }else if(state==='clearing'||state==='pick'){
     updatePlayer(dt);updateProjectiles(dt);updateHud();
