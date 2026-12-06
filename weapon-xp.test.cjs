@@ -136,7 +136,7 @@ test('support weapons are offered in the first supply and use different targetin
 
 test('siege hits charge the finisher and a full, in-range strike ends the siege',()=>{
   const P={x:0,z:0,dmg:1,crit:0},boss={x:0,z:-15,hp:1400,armor:0,dmg:18};
-  const siege={boss,required:120,charge:0,integrity:100,attackIn:2,warning:false};boss.siege=siege;
+  const siege={boss,required:120,charge:0,integrity:100,attackIn:2,warning:false,lane:1};boss.siege=siege;
   let inReach=true,cleared=0,defeatReason;
   const ctx=vm.createContext({
     state:'play',P,G:{siege,wave:1,shake:0},CITY_RELAY:{x:0,z:9},pg:{rotation:{}},
@@ -149,7 +149,7 @@ test('siege hits charge the finisher and a full, in-range strike ends the siege'
   ctx.updateSiege(.8);assert.equal(siege.warning,true);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,60);
   ctx.fireStrike();assert.equal(cleared,0);
-  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);
+  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);assert.equal(siege.lane,-1);
   ctx.hurt(boss,'sword',80);assert.equal(siege.charge,120);
   inReach=false;ctx.fireStrike();assert.equal(cleared,0);
   inReach=true;ctx.fireStrike();ctx.fireStrike();assert.equal(boss.hp,0);assert.equal(cleared,1);
