@@ -205,9 +205,9 @@ scene.fog=new THREE.FogExp2(0x1a2038,0.0075);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,0.1,400);
 const cameraHeight=63, cameraSetback=16;
 camera.position.set(0,cameraHeight,cameraSetback);
-// Ground-plane half-width at the player in the reference 390×844 portrait view.
-// Gameplay uses this world radius, never the live camera or its shake/aspect.
-const BASE_REACH=Math.hypot(63,16)*Math.tan(24*Math.PI/180)*390/844;
+// Scale the original portrait-view reach in world units, independently of the live camera.
+const REACH_MULTIPLIER=1.5;
+const BASE_REACH=(Math.hypot(63,16)*Math.tan(24*Math.PI/180)*390/844)*REACH_MULTIPLIER;
 function inRange(x,z,radius=BASE_REACH){return (x-P.x)**2+(z-P.z)**2<=radius*radius+1e-7;}
 function skillReach(id,lv){
   // Only upgrades extending a player-centered attack's radial reach change its cap.
@@ -715,7 +715,7 @@ function bindCombatButton(id,action){
 bindCombatButton('fireMode',toggleFireMode);
 bindCombatButton('empButton',fireEmp);
 
-const EMP_RADIUS=10,EMP_RECHARGE=16;
+const EMP_RADIUS=10*REACH_MULTIPLIER,EMP_RECHARGE=16;
 function syncEmpButton(){
   const btn=$('empButton'),seconds=Math.ceil(P.empCooldown);
   const label=seconds>0?'재충전 '+seconds+'초':'준비 · Space';
@@ -813,7 +813,7 @@ const SK={
       const cnt=2+Math.ceil(lv/1.5);
       while(orbit.length<cnt){const m=new THREE.Mesh(gBlade,glowMat(0xb0c0ff));m.scale.set(1.4,1.6,1.6);scene.add(m);orbit.push(m);}
       while(orbit.length>cnt){scene.remove(orbit.pop());}
-      const R=(3.8+0.25*lv)*P.area*(lv>=8?1.3:1),sp=3.2+0.3*lv,base=G.time*sp;
+      const R=(3.8+0.25*lv)*REACH_MULTIPLIER*P.area*(lv>=8?1.3:1),sp=3.2+0.3*lv,base=G.time*sp;
       const dmg=10+5*(lv-1);
       for(let i=0;i<orbit.length;i++){
         const a=base+i/orbit.length*TAU,x=P.x+Math.cos(a)*R,z=P.z+Math.sin(a)*R;
@@ -860,7 +860,7 @@ const SK={
     mile:{2:'위력 증가',3:'범위 확대',4:'잔화 파동 추가',6:'화상 피해 증가',8:'최대 출력 · 파동 3중첩'},
     update(lv,dt){
       if((P.t.fire=(P.t.fire??0)-dt)>0)return;
-      if(!nearestList(1,16,skillReach('fire',lv)).length){P.t.fire=0;return;}
+      if(!nearestList(1,16*REACH_MULTIPLIER,skillReach('fire',lv)).length){P.t.fire=0;return;}
       P.t.fire=cdOf(3.0,lv);
       const waveCount=lv>=8?3:(lv>=4?2:1);
       for(let i=0;i<waveCount;i++)setTimeout(()=>{if(state==='play')fireNova(lv,i);},i*320);
@@ -877,7 +877,7 @@ const SK={
 };
 const palmGeo=(()=>{const g=new THREE.RingGeometry(1.7,2.5,28,1,-0.95,1.9);g.rotateX(-Math.PI/2);return g;})();
 function fireNova(lv,idx){
-  const maxR=(7.5+0.9*lv)*P.area*(lv>=3?1.15:1),dmg=(22+11*(lv-1))*(idx?0.6:1);
+  const maxR=(7.5+0.9*lv)*REACH_MULTIPLIER*P.area*(lv>=3?1.15:1),dmg=(22+11*(lv-1))*(idx?0.6:1);
   const x0=P.x,z0=P.z;const hit=new Set();const burnD=lv>=6?0.5:0.3;
   fxRing(x0,z0,1,maxR,0.7,0xff7a20,0.3,1);fxRing(x0,z0,1,maxR*0.95,0.6,0xffe0a0,0.35,0.8);fxDisc(x0,z0,maxR*0.8,0.5,0xff4a10,0.4);
   G.shake=Math.max(G.shake,0.4);pLight.intensity=40;
@@ -1123,7 +1123,7 @@ function updateProjectiles(dt){
   projs=projs.filter(p=>{if(p.life<=0){scene.remove(p.m);return false;}return true;});
   // 플라스마 파동
   for(const w of waves){
-    w.t+=dt;const u=w.t/w.life;const spd=24*(1-u*0.5);w.x+=w.dx*spd*dt;w.z+=w.dz*spd*dt;
+    w.t+=dt;const u=w.t/w.life;const spd=24*REACH_MULTIPLIER*(1-u*0.5);w.x+=w.dx*spd*dt;w.z+=w.dz*spd*dt;
     if(!inRange(w.x,w.z)){w.life=0;continue;}
     const sc=w.sc*(0.6+0.7*Math.min(1,u*2));w.m.scale.setScalar(sc);w.m.position.set(w.x,0.8,w.z);
     w.m.children.forEach(c=>c.material.opacity=Math.min(0.9,(1-u)*1.4));

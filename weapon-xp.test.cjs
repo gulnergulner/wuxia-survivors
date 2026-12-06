@@ -36,14 +36,15 @@ test('armor mitigates both normal and critical hits; item upgrades stack and res
   assert.equal(P.armor,17);assert.equal(ctx.resolveHit(100,enemy,P,0).d,119);assert.equal(ctx.resolveHit(100,P,enemy,0).d,180);
   assert.equal(ctx.resolveHit(.1,enemy,P,.8).d,1);ctx.resetPlayer();assert.equal(P.armor,5);assert.equal(P.critDamage,2);
 });
-test('mobile diameter defines a player-centered circle independent of camera and travel direction',()=>{
-  const P={x:7,z:-4},ctx=vm.createContext({P});vm.runInContext(section('const BASE_REACH=','const composer='),ctx);
-  const r=vm.runInContext('BASE_REACH',ctx);assert.ok(r>13&&r<14);
+test('weapon reach is 50 percent longer and independent of camera and travel direction',()=>{
+  const P={x:7,z:-4},ctx=vm.createContext({P});vm.runInContext(section('const REACH_MULTIPLIER=','const composer='),ctx);
+  const r=vm.runInContext('BASE_REACH',ctx),originalReach=Math.hypot(63,16)*Math.tan(24*Math.PI/180)*390/844;
+  assert.ok(Math.abs(r/originalReach-1.5)<1e-9);
   for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.25]){const dx=Math.cos(angle),dz=Math.sin(angle);
     assert.ok(ctx.inRange(P.x+dx*r,P.z+dz*r));assert.ok(!ctx.inRange(P.x+dx*(r+.01),P.z+dz*(r+.01)));
     assert.ok(Math.abs(ctx.circleReach(P.x+dx*2,P.z+dz*2,dx*55,dz*55,1)-(r-2)/55)<1e-7);
   }
-  P.x+=20;assert.equal(ctx.inRange(7,-4),false);assert.equal(ctx.circleReach(P.x,P.z,1,0,4),4);
+  P.x+=25;assert.equal(ctx.inRange(7,-4),false);assert.equal(ctx.circleReach(P.x,P.z,1,0,4),4);
   assert.ok(ctx.skillReach('fire',3)>r);assert.equal(ctx.skillReach('sword',8),r);
 });
 test('both laser lanes keep their muzzle origin and share a parallel firing direction',()=>{
@@ -77,7 +78,7 @@ test('laser armor penetration improves hits against armored targets',()=>{
 
 test('EMP clears nearby hostile shots and cannot fire twice during recharge',()=>{
   const shot=x=>({x,z:0,m:{position:{y:1.4}}});
-  const near=shot(10),far=shot(10.1),scout={x:2,z:0},boss={x:4,z:0,boss:true},outside={x:11,z:0};
+  const near=shot(15),far=shot(15.1),scout={x:14.5,z:0},boss={x:4,z:0,boss:true},outside={x:15.1,z:0};
   const removed=[],hit=[],button={lastElementChild:{textContent:'준비 · Space'},setAttribute(k,v){this[k]=v;}};
   const ctx=vm.createContext({
     state:'pause',P:{x:0,z:0,empCooldown:0},G:{wave:3,shake:0},ebul:[near,far],enemies:[scout,boss,outside],
@@ -85,7 +86,7 @@ test('EMP clears nearby hostile shots and cannot fire twice during recharge',()=
     $:()=>button,scene:{remove:m=>removed.push(m)},hurt:(e,source)=>hit.push([e,source]),
     sfx(){},fxRing(){},fxDisc(){},burst(){},
   });
-  vm.runInContext(section('const EMP_RADIUS=','function laserHits('),ctx);
+  vm.runInContext(section('const REACH_MULTIPLIER=','const composer=')+section('const EMP_RADIUS=','function laserHits('),ctx);
   ctx.fireEmp();assert.equal(ctx.P.empCooldown,0);assert.equal(removed.length,0);
   ctx.state='play';ctx.fireEmp();ctx.fireEmp();
   assert.deepEqual(removed,[near.m]);assert.equal(ctx.ebul.length,1);assert.equal(ctx.ebul[0],far);
