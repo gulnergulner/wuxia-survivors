@@ -104,7 +104,7 @@ button.btn.sm{font-size:14px;padding:7px 18px;background:linear-gradient(#cfe9ff
   <p class="sub">서기 2186년. 이족보행 메카로 외계 군단의 습격에서 네온시를 지켜라.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무장은 자동 발사<br>
   일반 탄막은 적 무리 제압, 집중 레이저는 장갑 관통에 유리합니다.<br>
-  <span class="kbd">Space</span> 또는 EMP 버튼 · 주변 적 탄을 지우고 적을 느리게 만듭니다.<br>
+  <span class="kbd">Space</span> 또는 EMP 버튼 · 주변 적을 느리게 하고 적 탄을 되쏩니다.<br>
   무기는 전투 중 자동 강화되지 않습니다. 웨이브를 넘길 때마다 <b>무장 강화·신규 무장·부품</b> 중 하나를 선택하세요. · <span class="kbd">P</span> 일시정지<br>
   5웨이브마다 보스가 출현합니다</p>
   <button class="btn" id="startBtn">메카 출격</button>
@@ -715,7 +715,7 @@ function bindCombatButton(id,action){
 bindCombatButton('fireMode',toggleFireMode);
 bindCombatButton('empButton',fireEmp);
 
-const EMP_RADIUS=10*REACH_MULTIPLIER,EMP_RECHARGE=16;
+const EMP_RADIUS=10*REACH_MULTIPLIER,EMP_RECHARGE=16,EMP_RETURN_LIMIT=10;
 function syncEmpButton(){
   const btn=$('empButton'),seconds=Math.ceil(P.empCooldown);
   const label=seconds>0?'재충전 '+seconds+'초':'준비 · Space';
@@ -732,9 +732,11 @@ function fireEmp(){
   fxRing(P.x,P.z,1,EMP_RADIUS,.54,0x73efff,.16);
   fxDisc(P.x,P.z,EMP_RADIUS,.3,0x6747fd,.29);
   burst(P.x,1,P.z,22,0x9975ff,12,1,.38,0);
+  const captured=[];
   ebul=ebul.filter(b=>{
     if(!inRange(b.x,b.z,EMP_RADIUS))return true;
     scene.remove(b.m);
+    if(captured.length<EMP_RETURN_LIMIT)captured.push(b);
     burst(b.x,b.m.position.y,b.z,3,0x97e8ff,4,.65,.18,0);
     return false;
   });
@@ -743,7 +745,23 @@ function fireEmp(){
     e.empSlow=e.boss ? .9 : 2.4;
     hurt(e,'emp',22+G.wave*2,e.x-P.x,e.z-P.z,6);
   }
+  if(captured.length){
+    const target=nearestList(1)[0];
+    for(const shot of captured)returnEmpShot(shot,target);
+    floatText(P.x,4,P.z,`역류 ${captured.length}발`,false);
+  }
   syncEmpButton();
+}
+function returnEmpShot(shot,target){
+  const {x,z}=shot;
+  let dx=target?target.x-x:-shot.vx,dz=target?target.z-z:-shot.vz;
+  if(Math.hypot(dx,dz)<1e-6){dx=-shot.vx;dz=-shot.vz;}
+  const angle=Math.atan2(dz,dx),tracer=0x97e8ff;
+  const m=new THREE.Mesh(gBullet,shotMaterial(tracer));
+  m.position.set(x,shot.m.position.y,z);
+  m.scale.setScalar(1.16);
+  faceDir(m,Math.cos(angle),Math.sin(angle));scene.add(m);
+  projs.push({m,tracer,x,z,vx:Math.cos(angle)*44,vz:Math.sin(angle)*44,dmg:8+G.wave,source:'emp',pierce:0,life:.9,hit:new Set(),r:.7});
 }
 function laserHits(x,z,dx,dz,width,reach){
   const hits=[];for(const e of enemies){if(!targetable(e))continue;
@@ -1115,7 +1133,7 @@ function updateProjectiles(dt){
     p.m.position.x=p.x;p.m.position.z=p.z;
     spawnP(p.x-p.vx*.024,py,p.z-p.vz*.024,0,0,0,.10,p.tracer,.56,0);
     for(const e of enemies){if(!targetable(e)||p.hit.has(e))continue;
-      if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,0xffd070,8,1,0.3);
+      if((e.x-p.x)**2+(e.z-p.z)**2<(e.r+p.r)**2){p.hit.add(e);hurt(e,p.source||'sword',p.dmg,p.vx,p.vz,4);burst(p.x,1.5,p.z,6,p.source==='emp'?p.tracer:0xffd070,8,1,0.3);
         if(p.boom)roundExplosion(p.x,p.z,e,p.dmg);
         if(p.pierce<=0){p.life=0;break;}p.pierce--;}}
     if(Math.hypot(p.x,p.z)>ARENA+5)p.life=0;

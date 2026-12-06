@@ -76,22 +76,30 @@ test('laser armor penetration improves hits against armored targets',()=>{
   assert.ok(heavyLaser.hp<heavy.hp);
 });
 
-test('EMP clears nearby hostile shots and cannot fire twice during recharge',()=>{
-  const shot=x=>({x,z:0,m:{position:{y:1.4}}});
-  const near=shot(15),far=shot(15.1),scout={x:14.5,z:0},boss={x:4,z:0,boss:true},outside={x:15.1,z:0};
-  const removed=[],hit=[],button={lastElementChild:{textContent:'준비 · Space'},setAttribute(k,v){this[k]=v;}};
+test('EMP clears nearby shots, returns up to ten to an enemy, and enforces recharge',()=>{
+  const shot=x=>({x,z:0,vx:-12,vz:0,m:{position:{y:1.4}}});
+  const nearby=Array.from({length:12},(_,i)=>shot(15-i/4)),far=shot(15.1);
+  const scout={x:14.5,z:0},boss={x:4,z:0,boss:true},outside={x:15.1,z:0};
+  const removed=[],hit=[],projs=[],messages=[];
+  const button={lastElementChild:{textContent:'준비 · Space'},setAttribute(k,v){this[k]=v;}};
+  const Mesh=class {position={set(x,y,z){Object.assign(this,{x,y,z});}};scale={setScalar(){}};};
   const ctx=vm.createContext({
-    state:'pause',P:{x:0,z:0,empCooldown:0},G:{wave:3,shake:0},ebul:[near,far],enemies:[scout,boss,outside],
+    state:'pause',P:{x:0,z:0,empCooldown:0},G:{wave:3,shake:0},ebul:[...nearby,far],enemies:[scout,boss,outside],
     inRange:(x,z,r)=>x*x+z*z<=r*r,targetable:(e,r)=>!e.dead&&e.x*e.x+e.z*e.z<=r*r,
-    $:()=>button,scene:{remove:m=>removed.push(m)},hurt:(e,source)=>hit.push([e,source]),
-    sfx(){},fxRing(){},fxDisc(){},burst(){},
+    $:()=>button,scene:{remove:m=>removed.push(m),add(){}},hurt:(e,source)=>hit.push([e,source]),
+    THREE:{Mesh},gBullet:{},projs,nearestList:()=>[boss],floatText:(x,y,z,label)=>messages.push(label),
+    sfx(){},fxRing(){},fxDisc(){},burst(){},shotMaterial(){},faceDir(){},
   });
   vm.runInContext(section('const REACH_MULTIPLIER=','const composer=')+section('const EMP_RADIUS=','function laserHits('),ctx);
   ctx.fireEmp();assert.equal(ctx.P.empCooldown,0);assert.equal(removed.length,0);
   ctx.state='play';ctx.fireEmp();ctx.fireEmp();
-  assert.deepEqual(removed,[near.m]);assert.equal(ctx.ebul.length,1);assert.equal(ctx.ebul[0],far);
+  assert.deepEqual(removed,nearby.map(b=>b.m));assert.equal(ctx.ebul.length,1);assert.equal(ctx.ebul[0],far);
+  assert.equal(projs.length,10);assert.deepEqual(messages,['역류 10발']);
+  assert.equal(projs[0].x,nearby[0].x);assert.equal(projs[0].m.position.y,1.4);
+  assert.ok(projs.every(p=>p.vx<0&&Math.abs(p.vz)<1e-9&&p.source==='emp'));
   assert.deepEqual(hit,[[scout,'emp'],[boss,'emp']]);assert.ok(scout.empSlow>boss.empSlow);
   assert.equal(outside.empSlow,undefined);
   assert.equal(ctx.P.empCooldown,16);assert.equal(button['aria-disabled'],'true');
   ctx.P.empCooldown=0;ctx.syncEmpButton();assert.equal(button['aria-disabled'],'false');
+  ctx.returnEmpShot(far);assert.ok(projs.at(-1).vx>0);
 });
