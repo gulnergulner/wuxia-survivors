@@ -135,7 +135,7 @@ test('support weapons are offered in the first supply and use different targetin
 });
 
 test('siege hits charge the finisher and a full, in-range strike ends the siege',()=>{
-  const P={x:0,z:0,dmg:1,crit:0},boss={x:0,z:-15,hp:1400,armor:0,dmg:18};
+  const P={x:0,z:0,dmg:1,crit:0},boss={x:0,z:-15,hp:1400,armor:0,dmg:18,beast:{kind:'horn',scale:5.8,attack:0xff6143,cycle:5.6}};
   const siege={boss,required:120,charge:0,integrity:100,attackIn:2,warning:false,lane:1};boss.siege=siege;
   let inReach=true,cleared=0,defeatReason;
   const ctx=vm.createContext({
@@ -144,7 +144,7 @@ test('siege hits charge the finisher and a full, in-range strike ends the siege'
     kill:(e,silent,source)=>{assert.equal(source,'strike');e.dead=true;},clearWave:()=>cleared++,
     gameOver:reason=>{defeatReason=reason;},
   });
-  vm.runInContext(section('function resolveHit(','function kill(')+section('function updateSiege(','const WAVE_NAMES='),ctx);
+  vm.runInContext(section('function resolveHit(','function kill(')+section('function warnKaijuAttack(','function startWave('),ctx);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,20);assert.equal(boss.hp,1400);
   ctx.updateSiege(.8);assert.equal(siege.warning,true);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,60);
@@ -155,4 +155,28 @@ test('siege hits charge the finisher and a full, in-range strike ends the siege'
   inReach=true;ctx.fireStrike();ctx.fireStrike();assert.equal(boss.hp,0);assert.equal(cleared,1);
   boss.dead=false;siege.integrity=22;siege.attackIn=.1;
   ctx.updateSiege(.2);assert.equal(siege.integrity,0);assert.match(defeatReason,/도시 방벽/);
+});
+
+test('the siege campaign starts a distinct monster on every wave and ends in victory',()=>{
+  const G={wave:1,kills:0},P={x:0,z:0,hp:100,maxHp:100};
+  const names=[],hazards=[],overlays=[];
+  const ctx=vm.createContext({
+    P,G,state:'play',beam:{},cityRelay:{},enemies:[],ebul:[],projs:[],waves:[],drones:[],
+    $:id=>({classList:{add:()=>overlays.push(id)}}),showFireMode(){},banner(){},sfx(){},
+    fxRing(){},fxPillar(){},scene:{},setTimeout:fn=>fn(),saveBestWave(){},showPick(){overlays.push('pick');},
+    spawnEnemy:(type,x,z)=>({type,x,z,mesh:{rotation:{}},beast:ctx.roster[G.wave-1]}),
+  });
+  vm.runInContext(section('const KAIJU=','function alien()')+
+    section('function beginSiege(','function warnKaijuAttack(')+section('function startWave(','function banner(')+
+    section('function clearWave(','/* ================= 적 투사체'),ctx);
+  ctx.roster=vm.runInContext('KAIJU',ctx);
+  for(let w=1;w<=ctx.roster.length;w++){
+    G.wave=w;ctx.state='play';ctx.startWave();
+    assert.equal(G.siege.boss.type,'boss');
+    names.push(G.siege.boss.beast.name);hazards.push(G.siege.boss.beast.kind);
+    G.siege.boss.dead=true;ctx.clearWave();
+  }
+  assert.equal(new Set(names).size,6);assert.equal(new Set(hazards).size,6);
+  assert.deepEqual(overlays,['pick','pick','pick','pick','pick','victory']);
+  assert.equal(ctx.state,'won');
 });

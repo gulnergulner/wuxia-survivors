@@ -113,7 +113,7 @@ body:has(#combatControls:not([hidden]) #strikeButton:not([hidden])) #soundToggle
 
 <div id="start" class="ov on">
   <h1>메카 서바이버즈<small>괴수 공성전</small></h1>
-  <p class="sub">서기 2186년. 거대 괴수가 네온시의 마지막 방벽을 공격합니다.<br>
+  <p class="sub">서기 2186년. 여섯 우주 괴수로부터 네온시의 마지막 방벽을 지키세요.<br>
   <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / 방향키로 이동 · 무장은 자동 발사<br>
   일반 탄막은 적 무리 제압, 집중 레이저는 장갑 관통에 유리합니다.<br>
   <span class="kbd">Space</span> 또는 EMP 버튼 · 주변 적을 느리게 하고 적 탄을 되쏩니다.<br>
@@ -129,9 +129,14 @@ body:has(#combatControls:not([hidden]) #strikeButton:not([hidden])) #soundToggle
   <button class="btn sm" id="rerollBtn">🔄 다시 뽑기</button>
 </div>
 <div id="over" class="ov">
-  <h2 style="color:#ff6a5a;text-shadow:0 0 20px #f00">메카 가동 중단</h2>
+  <h2 style="color:#ff6a5a;text-shadow:0 0 20px #f00">작전 실패</h2>
   <p class="sub" id="overTxt"></p>
   <button class="btn" id="retryBtn">다시 도전</button>
+</div>
+<div id="victory" class="ov">
+  <h2>네온시 방어 성공</h2>
+  <p class="sub">마지막 괴수를 쓰러뜨렸습니다.</p>
+  <button class="btn" id="victoryRetry" type="button">다시 출격</button>
 </div>
 <div id="pause" class="ov"><h2>일시정지</h2><p class="sub"><span class="kbd">P</span> 로 계속</p></div>
 
@@ -680,6 +685,14 @@ function bug(){
   for(const s of [1,-1])gl.push(tc(eB(0.07,0.08,0.08),0,0.76,0.75,0.1*s),tc(eB(0.06,0.07,0.07),0,0.7,0.84,0.21*s));
   return {body:mergeGeometries(b),glow:mergeGeometries(gl),leg:null};
 }
+const KAIJU=[
+  {name:'헤카톤',title:'공성 광선',kind:'horn',legs:'heavy',scale:5.8,radius:6.1,speed:2.02,armor:32,eye:0xffa65e,attack:0xff6143,cycle:5.6},
+  {name:'아라크네',title:'쌍집게 강타',kind:'crab',legs:'spider',scale:5.6,radius:6.2,speed:2.58,armor:24,eye:0xff888a,attack:0xff4e7b,cycle:5.2},
+  {name:'카르카돈',title:'장갑 지진파',kind:'armor',legs:'crawler',scale:6.2,radius:7.0,speed:1.72,armor:49,eye:0xffce78,attack:0xffa03c,cycle:6.0},
+  {name:'네뷸라',title:'포자 탄막',kind:'mantle',legs:'tendril',scale:6.35,radius:6.4,speed:2.22,armor:28,eye:0x68eacb,attack:0x55e1bf,cycle:5.5},
+  {name:'보이드웜',title:'공허 절단광',kind:'maw',legs:'crawler',scale:6.55,radius:7.0,speed:2.37,armor:34,eye:0x969bff,attack:0x9581ff,cycle:5.3},
+  {name:'이클립스',title:'이중 낙성',kind:'crown',legs:'tendril',scale:6.85,radius:7.4,speed:2.42,armor:45,eye:0xff92e5,attack:0xf862f2,cycle:5.1},
+];
 function alien(){
   const hide=0x744463,plate=0x3b274a,bone=0xedb78d,b=[],gl=[];
   const sphere=new THREE.SphereGeometry(1,14,9),spine=new THREE.ConeGeometry(.25,1,5);
@@ -697,9 +710,97 @@ function alien(){
     b.push(tc(sphere,hide,-.79,.91,side*.54,0,0,-.35,.41,.36,.34));
     b.push(tc(spine,bone,.63,1.7,side*.44,side*.6,0,.48,.8,.9,.78));
     gl.push(tc(eB(.24,.096,.14),0,1.22,1.63,side*.4));
+    for(let i=0;i<3;i++){
+      b.push(tc(sphere,0x59364a,-.58+i*.34,1.63-i*.06,side*(.54+i*.07),side*.3,0,.23,.36,.18,.34));
+      gl.push(tc(eB(.17,.07,.08),0,-.55+i*.29,1.35,side*(.82+i*.035),0,.25*side,.22));
+    }
   }
   gl.push(tc(sphere,0,1.43,1.28,0,0,0,0,.12,.14,.24));
   return {body:mergeGeometries(b),glow:mergeGeometries(gl),leg:null};
+}
+const kaijuModels=new Map();
+function kaijuGeometry(beast){
+  if(!kaijuModels.has(beast.kind))kaijuModels.set(beast.kind,beast.kind==='horn'?alien():buildKaijuModel(beast.kind));
+  return kaijuModels.get(beast.kind);
+}
+function buildKaijuModel(kind){
+  const b=[],gl=[];
+  const sphere=new THREE.SphereGeometry(1,16,11),crystal=new THREE.IcosahedronGeometry(1,0);
+  const horn=new THREE.ConeGeometry(1,1,6),octa=new THREE.OctahedronGeometry(1);
+  const volume=(color,x,y,z,sx,sy,sz,rz=0)=>b.push(tc(sphere,color,x,y,z,0,0,rz,sx,sy,sz));
+  const shard=(color,x,y,z,sx,sy,sz,rx,rz)=>b.push(tc(crystal,color,x,y,z,rx,0,rz,sx,sy,sz));
+  const spike=(color,x,y,z,sx,sy,sz,rx,rz)=>b.push(tc(horn,color,x,y,z,rx,0,rz,sx,sy,sz));
+  const light=(x,y,z,sx,sy,sz)=>gl.push(tc(octa,0,x,y,z,0,0,0,sx,sy,sz));
+
+  if(kind==='crab'){
+    volume(0x332b39,-.27,1.02,0,1.02,.61,1.19);
+    volume(0x873a52,-.45,1.42,0,.91,.48,1.1);
+    volume(0x4b243c,.62,1.03,0,.56,.40,.69);
+    for(let i=0;i<5;i++)shard(i%2?0x65415a:0xa55967,-.97+i*.29,1.69,0,.24,.42,.7,0,.26);
+    for(const side of [-1,1]){
+      volume(0x933f53,.52,1.0,side*.91,.58,.30,.31,-.25);
+      volume(0x63364b,1.17,.83,side*1.05,.48,.32,.34,.20);
+      spike(0xd9a592,1.55,.94,side*.94,.18,.70,.17,0,-1.16);
+      spike(0x9b5966,1.48,.73,side*1.19,.14,.64,.18,0,-1.42);
+      for(let j=0;j<3;j++)light(1.0-j*.07,1.20+j*.10,side*(.34+j*.14),.067,.065,.077);
+    }
+  }else if(kind==='armor'){
+    volume(0x443322,-.22,.87,0,1.34,.69,.89);
+    volume(0x684d2d,.91,.83,0,.57,.54,.55);
+    for(let i=0;i<6;i++){
+      const x=1.03-i*.43,y=1.22+Math.sin(i*.65)*.36;
+      volume(i%2?0x9a7150:0xb69061,x,y,0,.32,.49,1.0-i*.062,.33);
+      for(const side of [-1,1])spike(0xd9b47b,x,y+.23,side*(.77-i*.045),.16,.76,.17,side*.82,.44);
+      light(x-.12,y+.44,0,.12,.095,.30);
+    }
+    volume(0xa07d4f,-2.19,.70,0,.57,.37,.50);
+    spike(0x604531,-1.58,.74,0,.33,1.12,.32,0,1.49);
+    for(const side of [-1,1])light(1.34,1.02,side*.31,.092,.078,.099);
+  }else if(kind==='mantle'){
+    volume(0x254a53,-.37,1.28,0,.99,1.00,.69,.28);
+    volume(0x4a787a,-.57,1.69,0,.83,.79,.65,.32);
+    volume(0x172b39,.51,1.20,0,.52,.47,.56);
+    for(const side of [-1,1]){
+      for(let i=0;i<4;i++){
+        const z=side*(.45+i*.23);
+        volume(i%2?0x568d8c:0x356674,.08-i*.17,1.21-i*.145,z,.83-i*.065,.14,.18,-.25+i*.08);
+        light(.71-i*.15,1.01-i*.13,z,.12,.08,.085);
+      }
+      shard(0x7ab5aa,-.72,1.66,side*.69,.46,.47,.31,side*.57,.28);
+      light(.86,1.33,side*.28,.12,.15,.12);
+    }
+    for(let i=0;i<5;i++)light(-.73-i*.11,2.08-i*.14,.30,.10,.06,.055);
+  }else if(kind==='maw'){
+    for(let i=0;i<7;i++){
+      const x=.40-i*.43,z=Math.sin(i*.60)*.43;
+      volume(i%2?0x343559:0x4d4d73,x,.78-i*.053,z,.48,.48-i*.04,.55-i*.045,-.09);
+      spike(0x797599,x,.98-i*.041,z,.17,.68-i*.045,.17,0,.5);
+      for(const side of [-1,1])light(x,.76-i*.06,z+side*(.46-i*.042),.12,.066,.078);
+    }
+    volume(0x222439,1.04,.87,0,.68,.57,.57,.21);
+    volume(0x171625,1.41,.82,0,.48,.32,.51);
+    volume(0x575172,1.35,1.10,0,.58,.15,.58,-.09);
+    volume(0x413c63,1.32,.61,0,.58,.15,.56,.10);
+    for(let i=0;i<7;i++){
+      const z=(i-3)*.147;
+      spike(0xf0d9bf,1.62,1.02,z,.063,.27+Math.abs(i-3)*.018,.059,0,Math.PI);
+      spike(0xa49dc0,1.66,.73,z,.048,.24,.05,0,.39);
+    }
+    for(const side of [-1,1])light(1.33,1.37,side*.33,.09,.075,.13);
+  }else{
+    volume(0x35253f,-.23,1.23,0,1.19,.77,.81);
+    volume(0x51334b,.49,1.38,0,.61,.59,.67,-.30);
+    shard(0x231a32,.84,1.45,0,.53,.58,.54,0,.15);
+    light(1.11,1.44,0,.19,.32,.28);
+    for(const side of [-1,1])for(let i=0;i<4;i++){
+      const x=.13-i*.32,y=1.57+i*.19,z=side*(.65+i*.18);
+      shard(i%2?0x7e496d:0xb0759b,x,y,z,.34,.88-i*.043,.26,side*(.52+i*.09),.55);
+      light(x-.18,y+.43,z+side*.27,.095,.19,.11);
+    }
+    for(let i=0;i<4;i++)spike(0xa591b4,-.63-i*.28,1.6-i*.14,0,.15,.98,.21,0,.8);
+    for(const side of [-1,1])light(.91,1.76,side*.31,.078,.068,.094);
+  }
+  return {body:mergeGeometries(b.map(g=>g.index?g.toNonIndexed():g)),glow:mergeGeometries(gl),leg:null};
 }
 const bossThighGeo=tc(new THREE.CylinderGeometry(.2,.29,1,9),0x593752,0,0,0);
 const bossShinGeo=tc(new THREE.CylinderGeometry(.24,.17,1,8),0x443148,0,0,0);
@@ -717,17 +818,25 @@ const bossShadowMat=(()=>{
   return new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.67});
 })();
 const bossLegUp=new THREE.Vector3(0,1,0),bossLink=new THREE.Vector3();
-function makeBossGait(root,material){
+const BOSS_STANCES={
+  heavy:{rows:[[.56,1.16,.66,.91,1.12],[-.82,.94,.55,-1.13,.9]],thickness:1.08,rise:0,spread:.14},
+  spider:{rows:[[.60,1.11,.72,1.19,1.31],[.24,1.15,.85,.61,1.84],[-.23,1.08,.87,-.47,1.96],[-.66,1.0,.72,-1.34,1.58]],thickness:.59,rise:.33,spread:.22},
+  crawler:{rows:[[.62,.93,.64,.86,.91],[.05,.92,.73,.06,1.14],[-.65,.72,.58,-.92,.92]],thickness:.84,rise:.015,spread:.16},
+  tendril:{rows:[[.36,1.27,.57,.83,.94],[-.16,1.15,.68,-.18,1.31],[-.72,1.14,.55,-1.27,1.19]],thickness:.68,rise:.12,spread:.22},
+};
+function makeBossGait(root,material,beast){
   const shadow=new THREE.Mesh(bossShadowGeo,bossShadowMat);shadow.position.set(-.26,.009,0);root.add(shadow);
-  const legs=[];
-  for(const front of [true,false])for(const side of [-1,1]){
+  const legs=[],stance=BOSS_STANCES[beast.legs];
+  if(beast.legs==='spider')shadow.scale.z=1.35;
+  for(const [i,[x,y,z,stanceX,stanceZ]] of stance.rows.entries())for(const side of [-1,1]){
     const thigh=new THREE.Mesh(bossThighGeo,material),shin=new THREE.Mesh(bossShinGeo,material);
     const paw=new THREE.Mesh(bossPawGeo,material);root.add(thigh,shin,paw);
-    legs.push({pair:front===(side===1)?0:1,side,thigh,shin,paw,
-      hip:new THREE.Vector3(front ? .56 : -.79,front ? 1.16 : .94,side*(front ? .64 : .53)),knee:new THREE.Vector3(),
-      stanceX:front ? .85 : -1.05,stanceZ:side*(front ? 1.04 : .86)});
+    for(const link of [thigh,shin])link.scale.set(stance.thickness,1,stance.thickness);
+    paw.scale.setScalar(stance.thickness);
+    legs.push({pair:(i+(side===1?1:0))%2,side,thigh,shin,paw,
+      hip:new THREE.Vector3(x,y,side*z),knee:new THREE.Vector3(),stanceX,stanceZ:side*stanceZ});
   }
-  return {legs,pair:0,elapsed:0,stepping:false};
+  return {legs,stance,pair:0,elapsed:0,stepping:false};
 }
 function placeBossLink(mesh,a,b){
   const direction=bossLink.subVectors(b,a);
@@ -757,10 +866,10 @@ function animateBossGait(e,dt){
     const swing=gait.stepping&&leg.pair===gait.pair;
     if(swing){leg.x=leg.fromX+(leg.toX-leg.fromX)*eased;leg.z=leg.fromZ+(leg.toZ-leg.fromZ)*eased;}
     const dx=(leg.x-e.x)/scale,dz=(leg.z-e.z)/scale;
-    leg.paw.position.set(c*dx-s*dz,.11+(swing ? .23*lift : 0),s*dx+c*dz);
+    leg.paw.position.set(c*dx-s*dz,.11*leg.paw.scale.y+(swing ? .23*lift : 0),s*dx+c*dz);
     const {hip,knee,paw}=leg;
     knee.copy(hip).lerp(paw.position,.47);
-    knee.x+=leg.stanceX>0 ? .17 : -.18;knee.z+=leg.side*.14;
+    knee.x+=leg.stanceX>0 ? .17 : -.18;knee.z+=leg.side*gait.stance.spread;knee.y+=gait.stance.rise;
     placeBossLink(leg.thigh,hip,knee);placeBossLink(leg.shin,knee,paw.position);
     if(swing&&phase===1)burst(leg.x,.15,leg.z,5,0x738595,2.9,.75,.35,1);
   }
@@ -770,7 +879,7 @@ const EG={
   grunt:soldier({uni:0xa89060,dark:0x6a5634,helm:0x5e6e3a,skin:0xe0a878}),
   archer:soldier({uni:0xc0402e,dark:0x5a1a14,helm:0x1e1e22,skin:0xe0a878,gun:true,beret:true}),
   brute:soldier({uni:0x6a7a5a,dark:0x3a4430,helm:0x8a96a4,heavy:true}),
-  assassin:bug(),boss:alien()
+  assassin:bug()
 };
 for(const t in EG)EG[t].glowMat=glowMat(ET[t].eye);
 // Keep the opening wave approachable; ramp durability through wave 5, then cap the bonus.
@@ -779,21 +888,22 @@ const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
 const dmgScale=w=>1.10+0.085*(w-1);
 
 function spawnEnemy(type,x,z,elite=false){
-  const T=ET[type];const w=G.wave;
+  const T=ET[type],w=G.wave,beast=type==='boss'?KAIJU[w-1]:null;
   const baseEm=elite?0x664400:0x161616;
-  const mat=new THREE.MeshLambertMaterial({vertexColors:true,emissive:baseEm});
-  const g=new THREE.Group();const eg=EG[type];
-  const body=new THREE.Mesh(eg.body,mat),glow=new THREE.Mesh(eg.glow,eg.glowMat);
-  g.add(body);(type==='boss'?body:g).add(glow);
+  const surface={vertexColors:true,emissive:baseEm};
+  const mat=beast?new THREE.MeshStandardMaterial({...surface,metalness:.08,roughness:.72}):new THREE.MeshLambertMaterial(surface);
+  const g=new THREE.Group(),eg=beast?kaijuGeometry(beast):EG[type];
+  const body=new THREE.Mesh(eg.body,mat),glow=new THREE.Mesh(eg.glow,beast?glowMat(beast.eye):eg.glowMat);
+  g.add(body);(beast?body:g).add(glow);
   let legs=null;if(eg.leg){legs=[];for(const s of [1,-1]){const l=new THREE.Mesh(eg.leg,mat);l.position.set(0,0.9,eg.legZ*s);g.add(l);legs.push(l);}}
-  let sc=T.sc*(elite?1.3:1);
+  const sc=(beast?.scale??T.sc)*(elite?1.3:1);
   if(elite){const r=new THREE.Mesh(ringGeo,ownGlow(0xffcc30,0.9));r.scale.set(1.6,1,1.6);r.position.y=0.1;g.add(r);mat.emissive.setHex(0x553300);}
-  const gait=type==='boss'?makeBossGait(g,mat):null;
+  const gait=beast?makeBossGait(g,mat,beast):null;
   g.scale.setScalar(sc);g.position.set(x,0,z);scene.add(g);
   const baseHp=type==='boss'?T.hp:T.hp*hpScale(w)*(elite?4:1);
   const hp=Math.round(baseHp*durabilityBonus(w));
-  const e={type,armor:T.armor+(elite?8:0),crit:T.crit,critDamage:T.critDamage,mesh:g,mat,baseEm,body,legs,gait,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:T.spd*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
-    r:T.r*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),t2:rnd(4,7),ph:rnd(0,TAU),elite,boss:type==='boss',ranged:!!T.ranged,dead:false,atk:0};
+  const e={type,armor:(beast?.armor??T.armor)+(elite?8:0),crit:T.crit,critDamage:T.critDamage,mesh:g,mat,baseEm,body,legs,gait,beast,walk:rnd(0,TAU),x,z,hp,maxHp:hp,spd:(beast?.speed??T.spd)*Math.min(1.7,1+0.02*(w-1))*(elite?1.1:1),dmg:T.dmg*dmgScale(w)*(elite?1.3:1),
+    r:(beast?.radius??T.r)*(elite?1.3:1),kx:0,kz:0,flash:0,orbCd:0,burn:0,burnDps:0,burnAcc:0,t1:rnd(1,3),ph:rnd(0,TAU),elite,boss:!!beast,ranged:!!T.ranged,dead:false,atk:0};
   enemies.push(e);
   return e;
 }
@@ -857,7 +967,7 @@ function hurt(e,source,base,kx=0,kz=0,kf=0){
 }
 function kill(e,silent=false,source){
   if(e.dead)return;e.dead=true;scene.remove(e.mesh);e.mat.dispose();
-  const c=ET[e.type].eye;
+  const c=e.beast?.eye??ET[e.type].eye;
   burst(e.x,1,e.z,e.boss?120:(e.elite?30:12),c,e.boss?18:9,e.boss?2.2:1.1,0.7);
   burst(e.x,1,e.z,e.boss?60:6,0xffd070,e.boss?22:10,0.8,0.5);
   if(e.boss){G.shake=1.5;fxRing(e.x,e.z,1,30,1,0xc040ff);fxRing(e.x,e.z,1,20,0.8,0xffffff);fxPillar(e.x,e.z,3,0.9,0xd070ff);for(let i=0;i<5;i++)dropOrb(e.x+rnd(-3,3),e.z+rnd(-3,3));}
@@ -1363,7 +1473,8 @@ function syncSiegeHud(){
   const charge=Math.floor(100*siege.charge/siege.required),inReach=inRange(siege.boss.x,siege.boss.z);
   const ready=charge===100&&inReach;
   panel.toggleAttribute('data-warning',siege.warning);
-  $('bossname').textContent=siege.warning?'⚠ 헤카톤이 방벽을 공격합니다':'공성괴수 헤카톤';
+  const {name,title}=siege.boss.beast;
+  $('bossname').textContent=siege.warning?`⚠ ${title} 준비 중`:name;
   $('cityfill').style.width=siege.integrity+'%';$('cityText').textContent=`도시 방벽 ${siege.integrity}%`;
   $('strikeFill').style.width=charge+'%';$('strikeText').textContent=`결전포 충전 ${charge}%`;
   button.setAttribute('aria-disabled',String(!ready));
@@ -1384,29 +1495,73 @@ function siegeBeam(x1,y1,z1,x2,y2,z2,color,width,life){
 function beginSiege(){
   const boss=spawnEnemy('boss',0,-15);
   boss.mesh.rotation.y=-Math.PI/2;
-  const siege={boss,charge:0,required:120+Math.min(G.wave*9,270),integrity:100,attackIn:4.2,warning:false,lane:1};
+  const siege={boss,charge:0,required:122+G.wave*7,integrity:100,attackIn:boss.beast.cycle*.75,warning:false,lane:1,marks:[]};
   G.siege=boss.siege=siege;
   cityRelay.visible=true;
+}
+function warnKaijuAttack(siege){
+  const {boss,lane}=siege,{attack,kind}=boss.beast,{x,z}=CITY_RELAY;
+  siege.marks=[];
+  if(kind==='crab')siege.marks.push({x:P.x,z:P.z,r:4.4});
+  if(kind==='crown')siege.marks.push({x:P.x,z:P.z,r:3.9},{x:P.x+lane*5.3,z:P.z-4.3,r:3.9});
+  if(kind==='armor')siege.marks.push({x:boss.x,z:boss.z,r:10});
+  if(kind==='maw'){
+    siege.line={x:boss.x,z:boss.z};
+    const dx=x-boss.x,dz=z-boss.z,length=Math.hypot(dx,dz)||1;
+    for(const side of [-1,1]){
+      const ox=-dz/length*2.35*side,oz=dx/length*2.35*side;
+      siegeBeam(boss.x+ox,.16,boss.z+oz,x+ox,.16,z+oz,attack,.24,1.35);
+    }
+  }
+  fxRing(x,z,5.6,1.4,1.35,attack,.16,.95);
+  for(const mark of siege.marks){
+    fxDisc(mark.x,mark.z,mark.r,1.35,attack,.20);
+    fxRing(mark.x,mark.z,mark.r,.55,1.35,attack,.21,.88);
+  }
+}
+function landKaijuAttack(siege){
+  const {boss,lane,marks}=siege,{attack,kind,scale}=boss.beast,{x,z}=CITY_RELAY;
+  const dx=x-boss.x,dz=z-boss.z,range=Math.hypot(dx,dz)||1;
+  const mouthX=boss.x+dx/range*scale*.93,mouthZ=boss.z+dz/range*scale*.93;
+  let lineHit=false;
+  if(kind==='armor'){
+    fxRing(boss.x,boss.z,1,12,.64,attack,.2,.95);
+    fxRing(x,z,1,8,.55,attack,.21);
+    fxBolt(boss.x,.4,boss.z,x,.4,z,attack,.47,12,.85);
+  }else if(kind==='mantle'){
+    const shots=16,heading=Math.atan2(P.z-boss.z,P.x-boss.x);
+    for(let i=1;i<shots;i++)enemyShot(boss,heading+i*TAU/shots+lane*.12,9,boss.dmg*.42,attack);
+    fxRing(boss.x,boss.z,1,10,.73,attack,.25);
+    fxBolt(mouthX,scale*1.42,mouthZ,x,1.8,z,attack,.69,16,1.27);
+  }else if(kind==='maw'){
+    siegeBeam(mouthX,scale*.86,mouthZ,x,1.9,z,attack,1.5,.52);
+    const line=siege.line,ex=x-line.x,ez=z-line.z;
+    const t=((P.x-line.x)*ex+(P.z-line.z)*ez)/(ex*ex+ez*ez||1);
+    lineHit=t>=0&&t<=1&&Math.hypot(P.x-line.x-ex*t,P.z-line.z-ez*t)<2.35;
+  }else{
+    siegeBeam(mouthX,scale*1.17,mouthZ,x,1.9,z,attack,kind==='horn'?1.4:.9,.42);
+  }
+  for(const mark of marks){
+    fxRing(mark.x,mark.z,.6,mark.r,.42,attack,.22);
+    fxPillar(mark.x,mark.z,mark.r*.3,.35,attack);
+  }
+  fxRing(x,z,1,8,.55,attack,.21);burst(x,1.7,z,48,attack,14,1.3,.72,3);
+  return lineHit||inRange(x,z,5.6)||marks.some(mark=>inRange(mark.x,mark.z,mark.r));
 }
 function updateSiege(dt){
   const s=G.siege;
   if(!s||s.boss.dead)return;
   s.attackIn-=dt;
-  const boss=s.boss,{x,z}=CITY_RELAY;
   if(!s.warning&&s.attackIn<=1.35){
-    s.warning=true;sfx('warning');
-    fxRing(x,z,5.6,1.4,1.35,0xff7045,.16,.95);
-    fxRing(boss.x,boss.z,5.7,3.5,1.35,0xff9868,.2,.85);
+    s.warning=true;sfx('warning');warnKaijuAttack(s);
   }
   if(s.attackIn>0)return;
-  s.warning=false;s.attackIn=5.6;s.lane=-s.lane;
+  const boss=s.boss,playerHit=landKaijuAttack(s);
+  s.warning=false;s.attackIn=boss.beast.cycle;s.lane=-s.lane;
   s.integrity=Math.max(0,s.integrity-Math.min(36,20+G.wave*2));
-  const dx=x-boss.x,dz=z-boss.z,range=Math.hypot(dx,dz)||1;
-  siegeBeam(boss.x+dx/range*5.7,6.45,boss.z+dz/range*5.7,x,1.9,z,0xff4a33,1.4,.42);
-  fxRing(x,z,1,8,.55,0xff7646,.21);burst(x,1.7,z,48,0xff7344,14,1.3,.72,3);
   G.shake=Math.max(.8,G.shake);
   if(s.integrity===0){gameOver('도시 방벽이 무너졌습니다');return;}
-  if(inRange(x,z,5.6))damagePlayer(boss.dmg*.65,boss);
+  if(playerHit)damagePlayer(boss.dmg*.65,boss);
 }
 function fireStrike(){
   const s=G.siege;
@@ -1414,21 +1569,20 @@ function fireStrike(){
   const boss=s.boss;
   sfx('strike');
   P.face=Math.atan2(boss.z-P.z,boss.x-P.x);pg.rotation.y=-P.face;
-  siegeBeam(P.x,2.3,P.z,boss.x,6.2,boss.z,0x78eaff,2.6,.75);
-  fxBolt(P.x,2.3,P.z,boss.x,6.2,boss.z,0x9ff6ff,.68,13,.8);
+  const impactY=boss.beast.scale*1.1;
+  siegeBeam(P.x,2.3,P.z,boss.x,impactY,boss.z,0x78eaff,2.6,.75);
+  fxBolt(P.x,2.3,P.z,boss.x,impactY,boss.z,0x9ff6ff,.68,13,.8);
   fxPillar(boss.x,boss.z,4,.6,0xb4fbff);
   boss.hp=0;kill(boss,false,'strike');
   clearWave();
 }
-const WAVE_NAMES=['외곽 방어선','수송 터미널','침입 신호','외계 정찰대','중장갑 강습','전력망 교란','도심 침투','궤도 봉쇄','최종 방어선','모함 접근'];
 function startWave(){
   beam.visible=false;
   G.waveT=0;G.waveDur=Math.min(45,28+(G.wave-1)*1.5);G.spawnT=1.2;G.burstT=9;G.cleared=false;
-  const isBoss=G.wave===1||G.wave%5===0;
-  if(isBoss)beginSiege();
-  const nm=isBoss?'괴수 공성전':WAVE_NAMES[(G.wave-1)%WAVE_NAMES.length];
-  banner(`웨이브 ${G.wave}`,isBoss?'⚠ 도시 방벽을 지켜라 ⚠':nm);
-  $('wavetitle').textContent=`웨이브 ${G.wave} · ${nm}`;
+  beginSiege();
+  const {name,title}=G.siege.boss.beast;
+  banner(name,`웨이브 ${G.wave}/${KAIJU.length} · ${title}`);
+  $('wavetitle').textContent=`웨이브 ${G.wave}/${KAIJU.length}`;
   P.inv=1.5;
   showFireMode();
 }
@@ -1447,7 +1601,14 @@ function clearWave(){
   for(const w of waves)scene.remove(w.m);waves=[];
   for(const drone of drones)drone.visible=false;
   P.hp=Math.min(P.maxHp,P.hp+P.maxHp*0.25);
-  setTimeout(()=>{if(state==='clearing'){state='pick';showPick();}},1500);
+  setTimeout(()=>{
+    if(state!=='clearing')return;
+    if(G.wave===KAIJU.length){
+      state='won';saveBestWave();$('victory').classList.add('on');
+    }else{
+      state='pick';showPick();
+    }
+  },1500);
 }
 
 /* ================= 적 투사체 ================= */
@@ -1522,16 +1683,18 @@ function updateEnemies(dt){
     }
     if(e.boss){
       const s=e.siege;
-      const goalX=CITY_RELAY.x+s.lane*(s.warning?2.9:4.8);
-      const goalZ=CITY_RELAY.z-(s.warning?13.8:20);
+      const {kind,attack}=e.beast,holding=s.warning&&(kind==='armor'||kind==='maw');
+      const flank=kind==='crab'?7.6:kind==='mantle'?6.1:4.8;
+      const goalX=CITY_RELAY.x+s.lane*(s.warning?flank*.61:flank);
+      const goalZ=CITY_RELAY.z-(s.warning?15.8:20.5);
       const gx=goalX-e.x,gz=goalZ-e.z,distance=Math.max(.9,Math.hypot(gx,gz));
-      mx=gx/distance;mz=gz/distance;
+      mx=holding?0:gx/distance;mz=holding?0:gz/distance;
       if(s.warning)sp*=1.24;
       e.t1-=dt;
-      if(e.t1<=0&&d<32){
+      if(e.t1<=0&&d<32&&!s.warning){
         e.t1=3.4;
-        const heading=Math.atan2(dz,dx),count=G.wave===1?2:3;
-        for(let j=-count;j<=count;j++)enemyShot(e,heading+j*.21,12,e.dmg*.42,0xfa699e);
+        const heading=Math.atan2(dz,dx),count=kind==='horn'||kind==='armor'?2:3;
+        for(let j=-count;j<=count;j++)enemyShot(e,heading+j*.21,12,e.dmg*.42,attack);
       }
     }
     // 화상
@@ -1556,7 +1719,8 @@ function updateEnemies(dt){
     e.mesh.rotation.y=-Math.atan2(facing.z-e.z,facing.x-e.x);
     if(e.gait)animateBossGait(e,dt);
     e.flash=Math.max(0,e.flash-dt);
-    e.mat.emissive.setHex(e.boss?(e.siege?.warning?0x763020:e.flash>0?0x522845:e.baseEm):(e.flash>0?0xffffff:e.baseEm));}
+    if(e.boss&&(e.siege.warning||e.flash>0))e.mat.emissive.setHex(e.beast.attack).multiplyScalar(e.siege.warning ? .13 : .06);
+    else e.mat.emissive.setHex(e.flash>0?0xffffff:e.baseEm);}
   enemies=enemies.filter(e=>!e.dead);
 }
 function updateProjectiles(dt){
@@ -1612,12 +1776,11 @@ function updateSpawns(dt){
     if(G.spawnT<=0){G.spawnT=Math.max(0.1,(w===1?1.1:.68)*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
     G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','포위 공격');}
   }
-  if(G.waveT>=G.waveDur&&!G.siege&&!G.cleared)clearWave();
 }
 function updateHud(){
   if(state==='play'){syncEmpButton();syncSiegeHud();}
   $('hpfill').style.width=Math.max(0,P.hp/P.maxHp*100)+'%';$('hptxt').textContent=`${Math.ceil(P.hp)} / ${P.maxHp}`;
-  const progress=G.siege?1-G.siege.attackIn/5.6:G.waveT/G.waveDur;
+  const progress=G.siege?1-G.siege.attackIn/G.siege.boss.beast.cycle:1;
   $('timefill').style.width=clamp(progress*100,0,100)+'%';
   $('kills').textContent=`격파 ${G.kills}`;
 }
@@ -1651,20 +1814,25 @@ function newGame(){
   clearWorld();resetPlayer();clearTimeout(noticeTimer);$('upgradeNotice').textContent='';
   Object.assign(G,{wave:1,waveT:0,kills:0,time:0,shake:0,rerolls:2,siege:null,cleared:false});
   refreshSkillPanel();
-  ['start','over','pick','pause'].forEach(i=>$(i).classList.remove('on'));
+  ['start','over','pick','pause','victory'].forEach(i=>$(i).classList.remove('on'));
   state='play';startWave();
+}
+function saveBestWave(){
+  const best=Math.max(+localStorage.getItem('wuxiaKaijuBest')||0,G.wave);
+  localStorage.setItem('wuxiaKaijuBest',best);
+  return best;
 }
 function gameOver(reason='메카 가동 중단'){
   sfx('over');
   state='over';beam.visible=false;showFireMode();
   for(const drone of drones)drone.visible=false;
   burst(P.x,1.5,P.z,150,0x8ad8ff,16,1.8,1.0);fxRing(P.x,P.z,1,25,1,0xff4040);G.shake=1.5;pg.visible=false;
-  const best=Math.max(+localStorage.getItem('wuxiaBest')||0,G.wave);localStorage.setItem('wuxiaBest',best);
+  const best=saveBestWave();
   $('overTxt').textContent=`${reason} · 웨이브 ${G.wave} · 격파 ${G.kills} · 최고 기록 웨이브 ${best}`;
   setTimeout(()=>$('over').classList.add('on'),1200);
 }
-$('startBtn').onclick=newGame;$('retryBtn').onclick=newGame;
-{const b=+localStorage.getItem('wuxiaBest')||0;if(b)$('best').textContent=`최고 기록: 웨이브 ${b}`;}
+$('startBtn').onclick=newGame;$('retryBtn').onclick=newGame;$('victoryRetry').onclick=newGame;
+{const b=+localStorage.getItem('wuxiaKaijuBest')||0;if(b)$('best').textContent=`최고 기록: 웨이브 ${b}`;}
 
 addEventListener('keydown',e=>{
   keys[e.code]=true;
