@@ -878,7 +878,8 @@ function makeBossGait(root,material,beast){
       anchor:new THREE.Vector3(x,y,side*z),pole:new THREE.Vector3(stanceX>0 ? .43 : -.47,stance.bend,side),
       upper:reach*.56+.09,lower:reach*.54+.09,stanceX,stanceZ:side*stanceZ,yaw:0,phase:0,step:null});
   }
-  return {legs,order:stance.order,motion:KAIJU_MOTION[beast.kind],next:0,untilStep:0,travelX:0,travelZ:0,distance:0,weight:0,impact:0,turn:0};
+  const pose={x:0,y:0,z:0,roll:0,pitch:0};
+  return {legs,order:stance.order,motion:KAIJU_MOTION[beast.kind],next:0,untilStep:0,travelX:0,travelZ:0,distance:0,impact:0,turn:0,spin:0,sway:0,pose,poseSpeed:{...pose}};
 }
 function placeBossLink(mesh,a,b){
   const direction=bossLink.subVectors(b,a);
@@ -905,13 +906,17 @@ function advanceBossFeet(e,dt){
     leg.yaw=step.yaw+step.turn*eased;leg.phase=t;
     if(t===1){leg.step=null;leg.landed=true;}else swings++;
   }
-  if(gait.untilStep>0||swings>=(gait.legs.length===4?1:2))return;
-  // A foot can only take a new step once its world-space contact has fallen behind its stance.
+  const maxSwings=gait.legs.length===4?1:2;
+  if(gait.untilStep>0||swings>=maxSwings)return;
+  // 발은 착지 예정 지점에서 충분히 벗어났을 때만 뗀다. 착지 지점은 딛고 있는 시간의 절반만큼 앞에 잡아
+  // 발이 몸 뒤로 끌려가지 않고 엉덩이 아래를 중심으로 앞뒤로 오가게 한다.
+  const cycle=gait.legs.length*Math.max(gait.motion.gap,gait.motion.step/maxSwings);
+  const lead=(cycle+gait.motion.step)/2;
   for(let i=0;i<gait.order.length;i++){
     const orderIndex=(gait.next+i)%gait.order.length,leg=gait.legs[gait.order[orderIndex]];
-    if(leg.step||leg.landed||Math.hypot(leg.restX-leg.x,leg.restZ-leg.z)<scale*.125)continue;
-    const lead=gait.motion.step*.72;
-    leg.step={x:leg.x,z:leg.z,tx:leg.restX+vx*lead,tz:leg.restZ+vz*lead,yaw:leg.yaw,turn:turnDelta(leg.yaw,yaw),age:0};
+    const tx=leg.restX+vx*lead,tz=leg.restZ+vz*lead;
+    if(leg.step||leg.landed||Math.hypot(tx-leg.x,tz-leg.z)<scale*.125)continue;
+    leg.step={x:leg.x,z:leg.z,tx,tz,yaw:leg.yaw,turn:turnDelta(leg.yaw,yaw),age:0};
     gait.next=(orderIndex+1)%gait.order.length;gait.untilStep=gait.motion.gap;break;
   }
 }
@@ -925,23 +930,26 @@ function solveBossKnee(leg){
   leg.knee.copy(leg.hip).addScaledVector(ray,along*(distance/reach)).addScaledVector(plane,bend);
 }
 function animateBossParts(e,blend,wind,hit,stride){
+  const calm=(1-wind)*(1-hit),idle=Math.sin(G.time*1.85+e.ph);
+  const glance=clamp(turnDelta(e.mesh.rotation.y,-Math.atan2(P.z-e.z,P.x-e.x)),-.45,.45)*calm;
   for(const {mode,side,node} of e.parts){
     let pitch=0,yaw=0,roll=0;
     if(mode==='head'){
-      pitch=-e.body.rotation.z*.62+wind*.14-hit*.09-stride*.044;
-      yaw=-e.gait.turn*.31;
-    }else if(mode==='jaw')pitch=-.036-wind*.44-hit*.056;
+      // 머리는 도는 방향을 먼저 보고, 쉬는 동안에는 플레이어 쪽을 흘끗 본다.
+      pitch=-e.body.rotation.z*.62+wind*.14-hit*.09-stride*.044+idle*.02;
+      yaw=e.gait.turn*.3+glance;
+    }else if(mode==='jaw')pitch=-.036-wind*.44-hit*.056-(idle*.5+.5)*.03*calm;
     else if(mode==='tail'){
-      yaw=stride*.14-e.gait.turn*.24+(e.beast.kind==='armor'?e.siege.lane*(wind*.42-hit*.30):0);
+      yaw=stride*.14-e.gait.turn*.24+Math.sin(G.time*1.1+e.ph)*.07*calm+(e.beast.kind==='armor'?e.siege.lane*(wind*.42-hit*.30):0);
       pitch=wind*.08-hit*.14;
     }else if(mode==='claw'){
       yaw=side*(wind*.39-hit*.34);
-      pitch=wind*.48-hit*.32+side*stride*.061;
+      pitch=wind*.48-hit*.32+side*stride*.061+Math.sin(G.time*1.3+e.ph+side)*.035*calm;
     }else if(mode==='mantle'){
-      roll=side*(wind*.39-hit*.13+stride*.095);
+      roll=side*(wind*.39-hit*.13+stride*.095+Math.sin(G.time*1.4+e.ph)*.035*calm);
       pitch=wind*.11-hit*.18;
     }else if(mode==='crown'){
-      roll=-side*(wind*.25-hit*.09+stride*.052);
+      roll=-side*(wind*.25-hit*.09+stride*.052+Math.sin(G.time*1.2+e.ph)*.03*calm);
       pitch=wind*.13-hit*.10;
     }
     node.rotation.x+=(roll-node.rotation.x)*blend;
@@ -949,10 +957,20 @@ function animateBossParts(e,blend,wind,hit,stride){
     node.rotation.z+=(pitch-node.rotation.z)*blend;
   }
 }
+const BOSS_POSE_KEYS=['x','y','z','roll','pitch'];
+// 몸통 자세를 스프링으로 따라가게 해 공격 순간에도 자세가 튀지 않고, 타격 때는 살짝 넘쳤다가 돌아온다.
+function springBossPose(gait,target,stiffness,damping,dt){
+  const pose=gait.pose,speed=gait.poseSpeed,steps=Math.max(1,Math.ceil(dt*90)),h=dt/steps;
+  for(let i=0;i<steps;i++)for(const key of BOSS_POSE_KEYS){
+    speed[key]+=(stiffness*(target[key]-pose[key])-damping*speed[key])*h;
+    pose[key]+=speed[key]*h;
+  }
+}
+const bossPoseTarget={x:0,y:0,z:0,roll:0,pitch:0};
 function animateBossGait(e,dt){
   advanceBossFeet(e,dt);
   const gait=e.gait,motion=gait.motion,scale=e.mesh.scale.x,yaw=e.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
-  let support=0,planted=0,landed=false;
+  let support=0,planted=0,landed=false,swing=0;
   for(const leg of gait.legs){
     const dx=(leg.x-e.x)/scale,dz=(leg.z-e.z)/scale,x=c*dx-s*dz,z=s*dx+c*dz;
     const t=leg.phase,lift=Math.sin(t*Math.PI)**1.15;
@@ -960,23 +978,29 @@ function animateBossGait(e,dt){
     leg.paw.rotation.y=turnDelta(yaw,leg.yaw);
     leg.paw.rotation.z=lift*(.16-.31*t);
     if(!leg.step){support+=z;planted++;}
+    swing+=Math.sign(leg.stanceZ)*lift;
     if(leg.landed){landed=true;burst(leg.x,.15,leg.z,5,0x738595,2.9,.75,.35,1);}
   }
   if(landed){gait.impact=1;if(inRange(e.x,e.z,28))sfx('stomp');}
-  gait.impact*=Math.exp(-dt*10);
-  const travel=Math.min(1,Math.hypot(gait.travelX,gait.travelZ)/e.spd);
-  const stride=Math.sin(gait.distance*.93)*travel,blend=1-Math.exp(-dt*10);
-  const wind=e.siege.warning?clamp(1-e.siege.attackIn/KAIJU_WINDUP,0,1)**1.25:0;
+  gait.impact*=Math.exp(-dt*7);
+  const blend=1-Math.exp(-dt*10);
+  // 몸의 좌우 흔들림은 이동 거리가 아니라 실제로 들린 발에 맞춘다.
+  gait.sway+=(clamp(swing,-1,1)-gait.sway)*(1-Math.exp(-dt*6));
+  const stride=gait.sway;
+  const charge=e.siege.warning?clamp(1-e.siege.attackIn/KAIJU_WINDUP,0,1):0,wind=charge*charge*(3-2*charge);
   const hit=clamp(e.siege.recover/motion.recover,0,1)**2;
   const weight=clamp(support/Math.max(1,planted),-.31,.31);
-  gait.weight+=(weight-gait.weight)*blend;
-  const body=e.body,breath=Math.sin(G.time*1.85+e.ph)*.018;
-  body.position.y=breath+.025*Math.abs(stride)-.046*gait.impact-motion.sink*wind-.074*hit;
-  body.position.x=-.13*wind+.12*hit;
-  body.position.z=gait.weight*.25;
-  body.rotation.x=gait.weight*-.28+stride*.04;
-  const pitch=motion.windPitch*wind+motion.hitPitch*hit+stride*.035;
-  body.rotation.z+=(pitch-body.rotation.z)*(1-Math.exp(-dt*(hit>0?16:7)));
+  const body=e.body,breath=Math.sin(G.time*1.85+e.ph)*.024,target=bossPoseTarget;
+  target.y=breath+.03*Math.abs(stride)-.08*gait.impact-motion.sink*wind-.074*hit;
+  target.x=-.13*wind+.12*hit;
+  target.z=weight*.25;
+  target.roll=weight*-.28+stride*.04;
+  target.pitch=motion.windPitch*wind+motion.hitPitch*hit+stride*.035;
+  const striking=hit>.35,stiffness=striking?300:70;
+  springBossPose(gait,target,stiffness,2*(striking ? .5 : .95)*Math.sqrt(stiffness),dt);
+  const pose=gait.pose;
+  body.position.set(pose.x,pose.y,pose.z);
+  body.rotation.x=pose.roll;body.rotation.z=pose.pitch;
   animateBossParts(e,blend,wind,hit,stride);
   for(const leg of gait.legs){
     leg.hip.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
@@ -992,9 +1016,9 @@ const EG={
 };
 for(const t in EG)EG[t].glowMat=glowMat(ET[t].eye);
 // Keep the opening wave approachable; ramp durability through wave 5, then cap the bonus.
-const durabilityBonus=w=>1.15+0.025*Math.min(w-1,4);
+const durabilityBonus=w=>1.05+0.025*Math.min(w-1,4);
 const hpScale=w=>1+0.30*(w-1)+0.025*(w-1)*(w-1);
-const dmgScale=w=>1.10+0.085*(w-1);
+const dmgScale=w=>1.0+0.075*(w-1);
 
 function attachKaijuParts(body,model,material,emitter){
   const parts=[];
@@ -1628,7 +1652,7 @@ function siegeBeam(x1,y1,z1,x2,y2,z2,color,width,life){
 function beginSiege(){
   const boss=spawnEnemy('boss',0,-15);
   boss.mesh.rotation.y=-Math.PI/2;
-  const siege={boss,charge:0,required:122+G.wave*7,integrity:100,attackIn:boss.beast.cycle*.75,recover:0,warning:false,lane:1,marks:[]};
+  const siege={boss,charge:0,required:112+G.wave*6,integrity:100,attackIn:boss.beast.cycle*.75,recover:0,warning:false,lane:1,marks:[]};
   G.siege=boss.siege=siege;
   cityRelay.visible=true;
 }
@@ -1691,7 +1715,7 @@ function updateSiege(dt){
   if(s.attackIn>0)return;
   const boss=s.boss,playerHit=landKaijuAttack(s);
   s.warning=false;s.attackIn=boss.beast.cycle;s.recover=KAIJU_MOTION[boss.beast.kind].recover;s.lane=-s.lane;
-  s.integrity=Math.max(0,s.integrity-Math.min(36,20+G.wave*2));
+  s.integrity=Math.max(0,s.integrity-Math.min(24,16+G.wave*2));
   G.shake=Math.max(.8,G.shake);
   if(s.integrity===0){gameOver('도시 방벽이 무너졌습니다');return;}
   if(playerHit)damagePlayer(boss.dmg*.65,boss);
@@ -1821,8 +1845,9 @@ function aimBossBody(e,dt){
   const alignment=e.siege.warning||e.siege.recover>0 ? .13 : .82;
   const yaw=-Math.atan2(dz,dx)-Math.atan2(sideways,Math.max(.72,forward+.85))*alignment;
   const error=turnDelta(e.mesh.rotation.y,yaw);
-  const step=clamp(error,-dt*1.55,dt*1.55);
-  e.mesh.rotation.y+=step;
+  // 회전 속도를 서서히 올리고 목표에 가까워지면 줄여, 방향 전환이 뚝 끊기지 않게 한다.
+  gait.spin+=(clamp(error*2.4,-1.55,1.55)-gait.spin)*(1-Math.exp(-dt*5));
+  e.mesh.rotation.y+=gait.spin*dt;
   gait.turn+=(clamp(error,-.65,.65)-gait.turn)*(1-Math.exp(-dt*5));
 }
 function updateEnemies(dt){
@@ -1923,7 +1948,7 @@ function updateSpawns(dt){
   G.waveT+=dt;
   if(G.waveT<G.waveDur){
     G.spawnT-=dt;
-    if(G.spawnT<=0){G.spawnT=Math.max(0.1,(w===1?1.1:.68)*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
+    if(G.spawnT<=0){G.spawnT=Math.max(0.1,(w===1?1.25:.78)*Math.pow(0.93,w-1));const n=1+Math.floor((w-1)/3);for(let i=0;i<n;i++)spawnRandom();}
     G.burstT-=dt;if(w>=3&&G.burstT<=0){G.burstT=11;spawnCircle(Math.min(40,8+w*2));banner('','포위 공격');}
   }
 }

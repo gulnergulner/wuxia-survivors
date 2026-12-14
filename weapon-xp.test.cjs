@@ -150,11 +150,11 @@ test('siege hits charge the finisher and a full, in-range strike ends the siege'
   ctx.updateSiege(.8);assert.equal(siege.warning,true);
   ctx.hurt(boss,'sword',20);assert.equal(siege.charge,60);
   ctx.fireStrike();assert.equal(cleared,0);
-  ctx.updateSiege(1.3);assert.equal(siege.integrity,78);assert.equal(siege.warning,false);assert.equal(siege.lane,-1);assert.ok(siege.recover>0);
+  ctx.updateSiege(1.3);assert.equal(siege.integrity,82);assert.equal(siege.warning,false);assert.equal(siege.lane,-1);assert.ok(siege.recover>0);
   ctx.hurt(boss,'sword',80);assert.equal(siege.charge,120);
   inReach=false;ctx.fireStrike();assert.equal(cleared,0);
   inReach=true;ctx.fireStrike();ctx.fireStrike();assert.equal(boss.hp,0);assert.equal(cleared,1);
-  boss.dead=false;siege.integrity=22;siege.attackIn=.1;
+  boss.dead=false;siege.integrity=18;siege.attackIn=.1;
   ctx.updateSiege(.2);assert.equal(siege.integrity,0);assert.match(defeatReason,/도시 방벽/);
 });
 
